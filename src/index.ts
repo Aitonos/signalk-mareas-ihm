@@ -129,7 +129,7 @@ function isPositionValue(v: unknown): v is PositionValue {
 // timestamp + git hash so we can verify exactly which build is running on the Pi
 // without ambiguity. ("¿Qué versión tengo deployada?" → /api/paths or landing.)
 const PLUGIN_VERSION: string = (esmRequire("../package.json") as { version: string }).version;
-const PLUGIN_REVISION = "Rev931";
+const PLUGIN_REVISION = "Rev932";
 
 // Rev478 (C-17): schemaVersion=2. Introduce bloque `grounding` (FSM Physics/
 // Config/Notification de Rev477) y `gpsAgeMs` (C-12). Frontend cacheado con
@@ -1908,9 +1908,24 @@ export default function (app: SignalKApp): Plugin {
           const st = m?.value?.state;
           const src = String(m?.$source ?? "");
           const age = Date.now() - Date.parse(m?.timestamp ?? "");
-          pypilotMaint = st === "alert" && /pypilot-newui/.test(src) && Number.isFinite(age) && age < 45 * 60_000;
+          pypilotMaint = st === "alert" && /pypilot-newui/.test(src) && Number.isFinite(age) && age >= 0 && age < 45 * 60_000;
         } catch { /* none */ }
-        const imuIsBad = !pypilotMaint && !!(imuActive && typeof imuAgeMs === "number" && isFinite(imuAgeMs) && imuAgeMs > IMU_STALE_MS);
+        // Rev932 (GPT): the notice only holds the warning when the active IMU
+        // really comes through pypilot (its own source, or Signal K attitude /
+        // heading published by pypilot); any other IMU still warns.
+        const imuViaPypilot = (() => {
+          const id = String(imuActive?.id ?? "");
+          if (id.startsWith("pypilot")) return true;
+          if (id !== "signalk") return false;
+          for (const p of ["navigation.attitude", "navigation.headingMagnetic"]) {
+            try { const n: any = app.getSelfPath(p); if (n && /pypilot/i.test(String(n.$source ?? ""))) return true; } catch { /* none */ }
+          }
+          return false;
+        })();
+        const imuStaleNow = !!(imuActive && typeof imuAgeMs === "number" && isFinite(imuAgeMs) && imuAgeMs > IMU_STALE_MS);
+        // While held, keep the last state: no new warning, and no "recovered"
+        // until fresh data really arrives.
+        const imuIsBad = (pypilotMaint && imuViaPypilot) ? (_lastSubHealth.imu && imuStaleNow) : imuStaleNow;
         if (imuIsBad !== _lastSubHealth.imu) {
           _lastSubHealth.imu = imuIsBad;
           _publishSkPath("notifications.security.imuStale",
