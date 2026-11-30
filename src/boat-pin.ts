@@ -279,6 +279,48 @@ export class BoatPin {
     if (this.fails >= PIN_MAX_FAILS) { this.lockedUntil = now + PIN_LOCKOUT_MS; this.fails = 0; }
   }
 
+  /** Checks a typed PIN with the same rules as unlocking: lockout after
+   *  PIN_MAX_FAILS wrong ones, expiry, and the legacy PIN when the list is
+   *  empty. Updates "last used" on success. (pypilot-newui Rev817: also used
+   *  to approve a new device in Signal K.) */
+  checkPin(pin: string, now = Date.now()): { ok: true; pin: SecurityPin } | { ok: false; error: string; lockedUntil?: number } {
+    const blocked = this.lockedUntilMs(now);
+    if (blocked) return { ok: false, error: "PIN_LOCKED", lockedUntil: blocked };
+    let pins = this.loadPins();
+    if (pins.length === 0) {
+      if (this.o.legacyPinMatches && PIN_RE.test(pin) && this.o.legacyPinMatches(pin)) {
+        this.savePins([{ alias: "Master", hash: hashPin(pin), pin, createdMs: now, isMaster: true, level: "master", notes: "", expiresMs: null, lastAccessMs: now }]);
+        this.o.log?.("[boat-pin] legacy PIN moved to the shared list as the master");
+        pins = this.loadPins();
+      } else {
+        return { ok: false, error: "NO_PIN_SET" };
+      }
+    }
+    const match = pins.find((p) => p.hash === hashPin(pin));
+    if (!match) {
+      this.noteFail(now);
+      const until = this.lockedUntilMs(now);
+      return until ? { ok: false, error: "PIN_LOCKED", lockedUntil: until } : { ok: false, error: "PIN_MISMATCH" };
+    }
+    if (typeof match.expiresMs === "number" && match.expiresMs < now) return { ok: false, error: "PIN_EXPIRED" };
+    this.fails = 0;
+    match.lastAccessMs = now;
+    try { this.savePins(pins); } catch { /* last access only */ }
+    return { ok: true, pin: match };
+  }
+
+  /** Opens this plugin's session for a checked PIN (one per alias + device)
+   *  and returns the Set-Cookie value. */
+  openSessionCookie(pin: SecurityPin, req: any, now = Date.now()): { cookie: string; ttlMs: number } {
+    const ip = clientIp(req);
+    const dev = shortDevice(String(req?.headers?.["user-agent"] || ""));
+    for (const [tok, s] of Array.from(this.sessions.entries())) {
+      if (s.alias === pin.alias && s.ip === ip && s.device === dev) this.sessions.delete(tok);
+    }
+    const { tok, ttlMs } = this.newSession(pin, req, now);
+    return { cookie: this.cookie(tok, ttlMs / 1000), ttlMs };
+  }
+
   // ------------------------------------------------------------ access rules
   /** Daily use: layer off, or any valid PIN session. (Signal K write access
    *  is the plugin's own check.) */
@@ -488,44 +530,16 @@ export class BoatPin {
     host.post(`${base}/pin-unlock`, (req, res) => {
       noStore(res);
       if (!skWrite(req, res)) return;
-      const pin = String(req.body?.pin || "");
-      const now = Date.now();
       try {
-        const blocked = this.lockedUntilMs(now);
-        if (blocked) { res.status(429).json({ ok: false, error: "PIN_LOCKED", lockedUntil: blocked }); return; }
-        let pins = this.loadPins();
-        if (pins.length === 0) {
-          // A PIN from before this layer (pypilot-newui's admin PIN) becomes the master.
-          if (this.o.legacyPinMatches && PIN_RE.test(pin) && this.o.legacyPinMatches(pin)) {
-            this.savePins([{ alias: "Master", hash: hashPin(pin), pin, createdMs: now, isMaster: true, level: "master", notes: "", expiresMs: null, lastAccessMs: now }]);
-            this.o.log?.("[boat-pin] legacy PIN moved to the shared list as the master");
-            pins = this.loadPins();
-          } else {
-            res.json({ ok: false, error: "NO_PIN_SET" });
-            return;
-          }
-        }
-        const h = hashPin(pin);
-        const match = pins.find((p) => p.hash === h);
-        if (!match) {
-          this.noteFail(now);
-          const until = this.lockedUntilMs(now);
-          res.status(until ? 429 : 403).json({ ok: false, error: until ? "PIN_LOCKED" : "PIN_MISMATCH", ...(until ? { lockedUntil: until } : {}) });
+        const r = this.checkPin(String(req.body?.pin || ""));
+        if (!r.ok) {
+          if (r.error === "NO_PIN_SET") { res.json({ ok: false, error: "NO_PIN_SET" }); return; }
+          res.status(r.error === "PIN_LOCKED" ? 429 : 403).json({ ok: false, error: r.error, ...(r.lockedUntil ? { lockedUntil: r.lockedUntil } : {}) });
           return;
         }
-        if (typeof match.expiresMs === "number" && match.expiresMs < now) { res.status(403).json({ ok: false, error: "PIN_EXPIRED" }); return; }
-        this.fails = 0;
-        // One session per alias + device: drop older ones from the same place.
-        const ip = clientIp(req);
-        const dev = shortDevice(String(req.headers?.["user-agent"] || ""));
-        for (const [tok, s] of Array.from(this.sessions.entries())) {
-          if (s.alias === match.alias && s.ip === ip && s.device === dev) this.sessions.delete(tok);
-        }
-        match.lastAccessMs = now;
-        try { this.savePins(pins); } catch { /* last access only */ }
-        const { tok, ttlMs } = this.newSession(match, req, now);
-        res.setHeader("Set-Cookie", this.cookie(tok, ttlMs / 1000));
-        res.json({ ok: true, alias: match.alias, isMaster: match.isMaster, level: match.level, ttlMs });
+        const { cookie, ttlMs } = this.openSessionCookie(r.pin, req);
+        res.setHeader("Set-Cookie", cookie);
+        res.json({ ok: true, alias: r.pin.alias, isMaster: r.pin.isMaster, level: r.pin.level, ttlMs });
       } catch (e: any) {
         res.status(500).json({ ok: false, error: "PIN_UNLOCK_ERROR", message: e?.message ?? "unknown" });
       }
