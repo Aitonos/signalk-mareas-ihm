@@ -1,5 +1,23 @@
 # Changelog
 
+## [2.18.0] - 2026-12-01 (Rev932-936)
+
+### English
+
+**Added - one PIN list for the boat, shared with PyPilot New-UI (Rev933-935).** The user-control PINs now live in `~/.signalk/plugin-config-data/boat-pins.json`, used by both plugins: the same master and guest PINs work in AnchorWatch Pro and in signalk-pypilot-newui, and deleting or changing a PIN in either app closes its sessions in both. Each app keeps its own on/off switch and its own sessions. The existing PINs move to the shared list by themselves on the first start, only if that list is still empty. Same model and screens as before.
+
+**Changed - the PIN is harder to guess and the master's is never shown (Rev933-935).** Five wrong PINs block entry for five minutes. The master's PIN is no longer stored in plain text nor sent to any screen; guests' PINs stay visible to the master. With Signal K security on, every PIN change also needs write access in Signal K.
+
+**Fixed - the IMU-stale warning and pypilot's maintenance notice (Rev932).** The notice from signalk-pypilot-newui holds the warning only when the active IMU comes through pypilot, never when the notice is dated in the future, and "recovered" is said only once fresh IMU data arrives.
+
+### Español
+
+**Añadido - una sola lista de PINs para el barco, compartida con PyPilot New-UI (Rev933-935).** Los PINs del control de usuarios viven ahora en `~/.signalk/plugin-config-data/boat-pins.json`, que usan los dos plugins: los mismos PINs de maestro e invitado valen en AnchorWatch Pro y en signalk-pypilot-newui, y borrar o cambiar un PIN en cualquiera de las dos cierra sus sesiones en ambas. Cada app tiene su propio interruptor y sus propias sesiones. Los PINs que ya había pasan solos a la lista común en el primer arranque, solo si esa lista está vacía. Mismo modelo y mismas pantallas que antes.
+
+**Cambiado - el PIN es más difícil de adivinar y el del maestro no se muestra nunca (Rev933-935).** Cinco PINs equivocados bloquean la entrada cinco minutos. El PIN del maestro ya no se guarda en claro ni se envía a ninguna pantalla; los PINs de los invitados siguen visibles para el maestro. Con la seguridad de Signal K activada, cada cambio de PIN pide además permiso de escritura en Signal K.
+
+**Corregido - el aviso de IMU sin datos y el aviso de mantenimiento de pypilot (Rev932).** El aviso de signalk-pypilot-newui solo retiene la alarma cuando la IMU activa llega por pypilot, nunca con un aviso fechado en el futuro, y "recuperada" solo se dice cuando llegan datos frescos de la IMU.
+
 ## [2.17.0] - 2026-11-23 (Rev914-930)
 
 ### English
