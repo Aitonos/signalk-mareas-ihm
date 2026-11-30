@@ -5827,6 +5827,8 @@ var _i18n={
   pin_toggle_title:{es:'🔒 Introduce PIN',en:'🔒 Enter PIN'},
   pin_err_invalid:{es:'PIN inválido (4-8 dígitos)',en:'Invalid PIN (4-8 digits)'},
   pin_err_mismatch:{es:'PIN incorrecto',en:'Wrong PIN'},
+  pin_err_locked:{es:'Demasiados intentos: espera 5 minutos.',en:'Too many tries: wait 5 minutes.'},
+  pin_err_sk_login:{es:'Este dispositivo no tiene permiso de escritura en Signal K: apruébalo antes en el admin de Signal K.',en:'This device has no write access in Signal K: approve it in the Signal K admin first.'},
   pin_err_current_mismatch:{es:'PIN actual incorrecto',en:'Wrong current PIN'},
   pin_set_ok:{es:'PIN guardado',en:'PIN saved'},
   /* Rev581 (feedback Carlos: "habrá que meterlo 2 veces"): confirmación PIN. */
@@ -16995,7 +16997,11 @@ function m_pinSubmit(){
     .then(function(res){
       var j = res.body || {};
       if(!j.ok){
-        var key = (j.error === 'PIN_EXPIRED') ? 'pin_err_expired' : 'pin_err_mismatch';
+        /* Rev933: shared boat-pin.ts adds the lockout and the Signal K check. */
+        var key = (j.error === 'PIN_EXPIRED') ? 'pin_err_expired'
+          : (j.error === 'PIN_LOCKED') ? 'pin_err_locked'
+          : (j.error === 'SK_LOGIN_REQUIRED') ? 'pin_err_sk_login'
+          : 'pin_err_mismatch';
         _pinShowError(key);
         _pinBuffer = ''; m_pinDisplayUpdate();
         return;

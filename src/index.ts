@@ -39,6 +39,7 @@ import { ImuManager } from "./imu/manager.js";
 import type { ImuConfig, ImuSourceType } from "./imu/types.js";
 import { approximateTideHeightAt } from "./calculations.js";
 import FileCache from "./cache.js";
+import { BoatPin, boatPinsFile } from "./boat-pin.js";
 import { BackoffScheduler } from "./util/backoffScheduler.js";
 import { buildAisRepublishDeltas } from "./sources/aisRepublish.js";
 import { buildAisIdentityDeltas, readBusIdentity } from "./sources/aisIdentityEnrich.js";
@@ -49,6 +50,8 @@ import {
   requireSkWrite,
   setSkSecurityStrategy,
   skSecurityEnabled,
+  skWriteAllowed,
+  setSecurityLayerSource,
 } from "./access.js";
 import createSources from "./sources/index.js";
 import { stationTimezone, HARDCODED_STATIONS } from "./sources/ihm.js";
@@ -129,7 +132,7 @@ function isPositionValue(v: unknown): v is PositionValue {
 // timestamp + git hash so we can verify exactly which build is running on the Pi
 // without ambiguity. ("¿Qué versión tengo deployada?" → /api/paths or landing.)
 const PLUGIN_VERSION: string = (esmRequire("../package.json") as { version: string }).version;
-const PLUGIN_REVISION = "Rev932";
+const PLUGIN_REVISION = "Rev933";
 
 // Rev478 (C-17): schemaVersion=2. Introduce bloque `grounding` (FSM Physics/
 // Config/Notification de Rev477) y `gpsAgeMs` (C-12). Frontend cacheado con
@@ -4551,7 +4554,7 @@ try {
       // PIN sessions info (nº de PINs y sesiones, SIN los hashes ni los alias
       // completos — solo iniciales).
       try {
-        const pins = (await ihmCache.get("securityPins") as any[]) ?? [];
+        const pins = (await ((global as any)._ihmGetPins?.() ?? [])) as any[];   // Rev933: shared list
         bag.pinSecurity = {
           pinsCount: Array.isArray(pins) ? pins.length : 0,
           hasMaster: Array.isArray(pins) && pins.some((p: any) => p?.level === "master"),
@@ -5027,708 +5030,55 @@ try {
       }
     });
 
-    // Rev575 (feedback Carlos 2026-06-26): F1 capa acceso opcional.
-    // Rev586 (refactor radical, feedback Carlos): SIN SK auth.
-    //
-    // GET /api/access devuelve { securityEnabled, unlocked, isMaster, alias,
-    // hasPins }. Frontend usa esto para pintar candado / banner / botones y
-    // decidir qué partes de Config son visibles para invitados.
-    expressApp.get("/signalk-mareas-ihm/api/access", async (req: any, res: any) => {
-      res.set("Cache-Control", "no-store");
-      const session = getPinSessionFromReq(req);
-      let hasPins = false;
-      let expiresMs: number | null = null;
-      let notes: string = "";
-      // Rev606 (feedback Carlos: "invitado no ve tiempo restante en config"):
-      // exponemos también sessionExpiresMs (cookie TTL).
-      let sessionExpiresMs: number | null = null;
-      try {
-        const pins = await loadPins();
-        hasPins = pins.length > 0;
-        if (session.valid && session.alias) {
-          const me = pins.find(p => p.alias === session.alias);
-          if (me) {
-            expiresMs = me.expiresMs;
-            notes = me.notes || "";
-          }
-          // Tomar expiresMs de la cookie actual desde el Map.
-          const ch = req.headers.cookie as string | undefined;
-          if (ch) {
-            const m = /(?:^|; )ihm_pin_session=([a-f0-9]+)/.exec(ch);
-            if (m) {
-              const s = _pinSessions.get(m[1]);
-              if (s) sessionExpiresMs = s.expiresMs;
-            }
-          }
-        }
-      } catch {}
-      res.json({
-        securityEnabled: getSecurityLayerEnabled(),
-        unlocked: !!session.valid,
-        isMaster: !!session.isMaster,
-        alias: session.alias || null,
-        level: session.level || null,
-        hasPins: hasPins,
-        expiresMs: expiresMs,
-        notes: notes,
-        sessionExpiresMs: sessionExpiresMs,
-      });
+    // Rev933 (Carlos 2026-11-30: "un solo PIN, el mismo sistema en los dos
+    // plugins, pero independientes"): the PIN layer now lives in
+    // src/boat-pin.ts, IDENTICAL in signalk-pypilot-newui. The PIN list is the
+    // boat's, shared by both plugins (<signalk>/plugin-config-data/
+    // boat-pins.json); the layer switch, the sessions (cookie ihm_pin_session)
+    // and the wrong-PIN lockout stay ours. Same API and same model as
+    // Rev586/596 (master + guests), plus the fixes: 5 wrong PINs = 5 min
+    // blocked, the cookie lasts as long as the session, Signal K write access
+    // on every change, and a PIN deleted or changed in either app closes its
+    // sessions in both.
+    const boatPin = new BoatPin({
+      pinsFile: boatPinsFile(app.getDataDirPath()),
+      cookieName: "ihm_pin_session",
+      cookiePath: "/signalk-mareas-ihm",
+      loadSessions: async () => ((await ihmCache.get("pinSessions")) as any) ?? null,
+      saveSessions: async (d) => { await ihmCache.set("pinSessions", d); },
+      loadLayer: async () => (await ihmCache.get("securityLayerEnabled")) === true,
+      saveLayer: async (on) => { await ihmCache.set("securityLayerEnabled", on); },
+      skWriteAllowed,
+      permissionKeys: ["editAnchorages"],
+      log: (m) => app.debug(m),
     });
-    // GET del estado del toggle de la capa. Público.
-    expressApp.get("/signalk-mareas-ihm/api/access/security-layer", (_req: any, res: any) => {
-      res.set("Cache-Control", "no-store");
-      res.json({ enabled: getSecurityLayerEnabled(), skSecurity: skSecurityEnabled() });
-    });
-    // POST para cambiar el toggle.
-    //   - Activar primera vez sin maestro creado → 409 NO_MASTER (UI debe
-    //     pedir crear el maestro primero).
-    //   - Activar con maestro creado → SOLO maestro autenticado.
-    //   - Desactivar con capa ON → SOLO maestro autenticado.
-    //   - Desactivar con capa ya OFF → no-op público (idempotente).
-    expressApp.post("/signalk-mareas-ihm/api/access/security-layer", requireSkWrite, async (req: any, res: any) => {
-      const body = req.body || {};
-      const desired = body.enabled === true || body.enabled === "true";
-      const current = getSecurityLayerEnabled();
-      if (desired === current) { res.json({ ok: true, enabled: current }); return; }
-      try {
-        const pins = await loadPins();
-        // Si no hay maestro creado, no se puede activar la capa.
-        if (desired && pins.length === 0) {
-          res.status(409).json({ ok: false, error: "NO_MASTER", enabled: current });
-          return;
-        }
-        // Si ya hay maestro, cambiar el toggle requiere cookie de maestro.
-        if (pins.length > 0) {
-          const session = getPinSessionFromReq(req);
-          if (!session.valid || !session.isMaster) {
-            res.status(403).json({ ok: false, error: "MASTER_REQUIRED", enabled: current });
-            return;
-          }
-        }
-        setSecurityLayerEnabled(desired);
-        try { await ihmCache.set("securityLayerEnabled", desired); } catch {}
-        res.json({ ok: true, enabled: getSecurityLayerEnabled() });
-      } catch (e: any) {
-        res.status(500).json({ ok: false, error: "TOGGLE_ERROR", message: e?.message ?? "unknown" });
+    // Migration: our old list (ihmCache securityPins, or the Rev578-582
+    // single hash) goes to the shared file once, only if that file is empty.
+    // The old cache entries are kept as they are (a copy to fall back on).
+    try {
+      const legacyHash = (await ihmCache.get("securityPinHash")) as string | null;
+      const arr = ((await ihmCache.get("securityPins")) as any[] | null) ?? [];
+      const old: any[] = Array.isArray(arr) ? arr.filter((p) => p && typeof p.hash === "string") : [];
+      if (typeof legacyHash === "string" && legacyHash.length === 64 && !old.some((p) => p.hash === legacyHash)) {
+        old.unshift({ alias: "Maestro", hash: legacyHash, createdMs: Date.now(), isMaster: true, level: "master", notes: "", expiresMs: null });
       }
-    });
-
-    // Rev586 (refactor radical, feedback Carlos):
-    //
-    // Modelo de seguridad de DOS niveles, SIN SignalK auth en juego:
-    //
-    //   - PIN MAESTRO: el primer PIN que se crea. Sirve para:
-    //       · activar / desactivar la capa de seguridad,
-    //       · añadir o borrar otros PINs,
-    //       · y también como PIN de uso normal (desbloquea el barco).
-    //
-    //   - PINs INVITADO: los que añade el maestro. Solo desbloquean uso;
-    //       NO pueden tocar la capa ni gestionar PINs.
-    //
-    // Storage: ihmCache `securityPins` = Array<{alias, hash, createdMs, isMaster}>.
-    // El maestro se identifica con `isMaster:true` (el primero creado).
-    // Migración: si existe `securityPinHash` (string Rev578-582), migra como
-    // maestro y borra la entrada vieja.
-    //
-    // Cookie `ihm_pin_session=<token>` HttpOnly TTL 30 min, almacena el alias
-    // y si es maestro. El middleware requireControlAccess SOLO acepta cookie
-    // PIN (cualquier nivel). NO consulta SignalK loginStatus.
-    // Rev589 (feedback Carlos): PIN avanzado.
-    //   level: 'master' | 'full' | 'self'
-    //     - master: el primer PIN, gestiona todo.
-    //     - full: invitado con permisos plenos de uso (puede levar el ancla
-    //       de quien sea, igual que el maestro).
-    //     - self: invitado con permisos limitados; SOLO puede actuar sobre
-    //       las acciones que él mismo inició (p.ej. levar el ancla que él
-    //       fondeó). El maestro siempre puede actuar sobre las acciones de
-    //       sus invitados.
-    //   notes: texto libre (≤120 caracteres). Descripción del PIN.
-    //   expiresMs: epoch ms tras el cual el PIN deja de ser válido. null
-    //     = sin caducidad.
-    // Rev596 (feedback Carlos "menos es más"): eliminado nivel "self" y
-    // ownership del ancla. Ahora solo hay 2 roles: master (gestiona) y full
-    // (usa todo igual que el maestro). Nivel se conserva en el modelo por
-    // si en el futuro se reintroducen niveles; siempre vale "master"|"full".
-    interface SecurityPin {
-      alias: string;
-      hash: string;
-      pin?: string;
-      createdMs: number;
-      isMaster: boolean;
-      level: "master" | "full";
-      notes: string;
-      expiresMs: number | null;
-      // Rev621 (feedback Carlos: "en Usuarios registrados poner Creado /
-      // Validez hasta / Último acceso"): timestamp del último unlock
-      // exitoso. null si nunca ha entrado (recién creado).
-      lastAccessMs?: number | null;
-      // Rev735 (feedback Carlos "el guest puede editarse si Master le da
-      // ese permiso"): permisos granulares por PIN. Default vacío =
-      // guest solo lee sus propios fondeos/favoritos. El master siempre
-      // tiene TODOS los permisos implícitamente.
-      permissions?: {
-        editAnchorages?: boolean;  // crear/borrar sus propios favoritos + entradas history
-      };
+      if (boatPin.importIfEmpty(old)) app.debug(`[IHM-PIN] Rev933: ${old.length} PIN(s) moved to the boat's shared list`);
+    } catch (e: any) {
+      app.debug(`[IHM-PIN] migration to the shared list failed: ${e?.message ?? e}`);
     }
-    const PIN_SALT = "ihm-mareas-2026-local";
-    const PIN_SESSION_TTL_MS = 30 * 60 * 1000;
-    // Rev596 (feedback Carlos: "el master con 30 min de sesión no tiene sentido"):
-    // el maestro mantiene sesión de larga duración (1 año). Los invitados
-    // siguen con TTL corto (30 min). Si el maestro quiere salir → botón
-    // explícito "Cerrar sesión PIN".
-    const PIN_SESSION_MASTER_TTL_MS = 365 * 24 * 60 * 60 * 1000;
-    function hashPin(pin: string): string {
-      return crypto.createHash("sha256").update(String(pin) + PIN_SALT).digest("hex");
-    }
-    async function loadPins(): Promise<SecurityPin[]> {
-      try {
-        const legacy = await ihmCache.get("securityPinHash") as string | null;
-        const arr = await ihmCache.get("securityPins") as any[] | null;
-        const out: SecurityPin[] = Array.isArray(arr)
-          ? arr.filter(p => p && typeof p.hash === "string").map((p, i) => {
-              const isMaster = i === 0 ? true : !!p.isMaster;
-              return {
-                alias: String(p.alias || "PIN"),
-                hash: String(p.hash),
-                pin: typeof p.pin === "string" ? p.pin : undefined,
-                createdMs: Number(p.createdMs) || Date.now(),
-                isMaster,
-                // Rev596: nivel simplificado a master/full. Migra "self" → "full".
-                level: isMaster ? "master" : "full",
-                notes: typeof p.notes === "string" ? p.notes : "",
-                expiresMs: typeof p.expiresMs === "number" ? p.expiresMs : null,
-                // Rev621: último acceso.
-                lastAccessMs: typeof p.lastAccessMs === "number" ? p.lastAccessMs : null,
-                // Rev735: permisos granulares. Cargados tal cual del cache,
-                // default undefined (equivale a todos false para guests).
-                permissions: (p.permissions && typeof p.permissions === "object")
-                  ? { editAnchorages: !!p.permissions.editAnchorages }
-                  : undefined,
-              } as SecurityPin;
-            })
-          : [];
-        if (typeof legacy === "string" && legacy.length === 64 && !out.some(p => p.hash === legacy)) {
-          out.push({
-            alias: "Maestro", hash: legacy, createdMs: Date.now(),
-            isMaster: true, level: "master", notes: "", expiresMs: null,
-          });
-          await ihmCache.set("securityPins", out);
-          await ihmCache.set("securityPinHash", null);
-        }
-        // Garantía: si hay PINs, exactamente uno es maestro (el primero).
-        if (out.length > 0) {
-          out.forEach((p, i) => {
-            p.isMaster = (i === 0);
-            if (p.isMaster) p.level = "master";
-            else if (p.level === "master") p.level = "full";
-          });
-        }
-        return out;
-      } catch { return []; }
-    }
-    async function savePins(arr: SecurityPin[]): Promise<void> {
-      await ihmCache.set("securityPins", arr);
-    }
-    // Cookie sesión PIN.
-    // Rev594 (feedback Carlos: "no queda claro quien tiene el PIN metido ni
-    // con qué dispositivo"): cada sesión guarda además IP y user-agent
-    // resumido. El maestro puede listar todas las sesiones activas y
-    // revocarlas selectivamente.
-    interface PinSession {
-      alias: string;
-      isMaster: boolean;
-      level: SecurityPin["level"];
-      createdMs: number;
-      expiresMs: number;
-      ip: string;
-      device: string;
-    }
-    const _pinSessions = new Map<string, PinSession>();
-    // Rev901 (auditoría D06): borrar un PIN o cambiarlo no cerraba sus
-    // sesiones; quien ya estaba dentro seguía con permisos hasta 1 año.
-    // keepTok = la sesión de quien hace el cambio (el maestro cambiando su PIN).
-    function _dropPinSessionsOf(alias: string, keepTok: string | null): number {
-      let n = 0;
-      for (const tok of Array.from(_pinSessions.keys())) {
-        if (tok !== keepTok && _pinSessions.get(tok)?.alias === alias) { _pinSessions.delete(tok); n++; }
-      }
-      if (n > 0) void _persistPinSessions();
-      return n;
-    }
-    function _pinTokFromReq(req: any): string | null {
-      const m = /(?:^|; )ihm_pin_session=([a-f0-9]+)/.exec(String(req?.headers?.cookie || ""));
-      return m ? m[1] : null;
-    }
-    // Rev790: persistir sesiones PIN en disco para que sobrevivan restarts
-    // del server (bug Carlos 2026-07-28: cada deploy -Restart borraba las
-    // sesiones activas, y los visores seguían con la cookie muerta →
-    // backend los veía como sin sesión y aplicaba permisos de compat).
-    async function _persistPinSessions(): Promise<void> {
-      try {
-        const dump: Record<string, PinSession> = {};
-        for (const [tok, sess] of _pinSessions.entries()) dump[tok] = sess;
-        await ihmCache.set("pinSessions", dump);
-      } catch { /* non-fatal */ }
-    }
-    (async () => {
-      try {
-        const cached = await ihmCache.get("pinSessions");
-        if (cached && typeof cached === "object") {
-          const now = Date.now();
-          let loaded = 0, skipped = 0;
-          for (const [tok, sess] of Object.entries(cached as Record<string, PinSession>)) {
-            if (!sess || typeof sess !== "object") { skipped++; continue; }
-            if (typeof sess.expiresMs !== "number" || sess.expiresMs < now) { skipped++; continue; }
-            _pinSessions.set(tok, sess);
-            loaded++;
-          }
-          if (loaded > 0) app.debug(`[IHM-PIN] Rev790: restored ${loaded} PIN session(s) from disk (skipped ${skipped})`);
-        }
-      } catch (e: any) {
-        app.debug(`[IHM-PIN] sessions load failed: ${e?.message ?? e}`);
-      }
-    })();
-    function _shortDevice(ua: string): string {
-      const s = String(ua || "").slice(0, 400);
-      if (!s) return "?";
-      // Rev607 (feedback Carlos: "Lucia usa Opera Mobile pero sale como
-      // Linux · Chrome"): Opera Mobile en Android manda UA que contiene TODO:
-      // "Linux; Android; ...; Chrome/...; OPR/...". Regex con | coge la primera
-      // coincidencia por posición, no por especificidad → OS=Linux, browser=Chrome.
-      // Fix: comprobar en orden de especificidad, más específico primero.
-      // OS: Android antes que Linux; iPhone/iPad antes que Macintosh.
-      let os = "?";
-      if      (/iPhone/i.test(s))    os = "iPhone";
-      else if (/iPad/i.test(s))      os = "iPad";
-      else if (/Android/i.test(s))   os = "Android";
-      else if (/Windows/i.test(s))   os = "Windows";
-      else if (/Macintosh|Mac OS X/i.test(s)) os = "Mac";
-      else if (/CrOS/i.test(s))      os = "ChromeOS";
-      else if (/Linux/i.test(s))     os = "Linux";
-      // Browser: OPR/Opera antes que Chrome (Opera se camufla como Chrome);
-      // Edge antes que Chrome; Safari solo si no hay Chrome ni Firefox.
-      let br = "?";
-      if      (/OPR\/|Opera/i.test(s))     br = "Opera";
-      else if (/EdgA?\/|Edge/i.test(s))    br = "Edge";
-      else if (/Firefox|FxiOS/i.test(s))   br = "Firefox";
-      else if (/SamsungBrowser/i.test(s))  br = "Samsung";
-      else if (/CriOS|Chrome/i.test(s))    br = "Chrome";
-      else if (/Safari/i.test(s))          br = "Safari";
-      return `${os} · ${br}`;
-    }
-    function _resolveClientIp(req: any): string {
-      const xf = req.headers?.["x-forwarded-for"];
-      if (typeof xf === "string" && xf.length > 0) return xf.split(",")[0].trim();
-      return String(req.socket?.remoteAddress || req.ip || "?").replace(/^::ffff:/, "");
-    }
-    function newPinSession(alias: string, isMaster: boolean, level: SecurityPin["level"], req?: any, pinExpiresMs?: number | null): string {
-      const tok = crypto.randomBytes(24).toString("hex");
-      const ip = req ? _resolveClientIp(req) : "?";
-      const device = req ? _shortDevice(String(req.headers?.["user-agent"] || "")) : "?";
-      // Rev600 (feedback Carlos: "lista dice 1D pero sesión dice 30 min"):
-      // coherencia total caducidad PIN ↔ cookie sesión.
-      //   - Maestro: persistente (1 año).
-      //   - Invitado con PIN sin caducidad → cookie persistente (1 año).
-      //   - Invitado con PIN con caducidad → cookie hasta esa caducidad.
-      //     Sin tope de 30 min (Rev598 lo tenía, era confuso para charters).
-      let ttl: number;
-      if (isMaster) {
-        ttl = PIN_SESSION_MASTER_TTL_MS;
-      } else if (pinExpiresMs == null) {
-        ttl = PIN_SESSION_MASTER_TTL_MS;
-      } else {
-        const remaining = pinExpiresMs - Date.now();
-        ttl = Math.max(0, remaining);
-      }
-      _pinSessions.set(tok, {
-        alias, isMaster, level,
-        createdMs: Date.now(),
-        expiresMs: Date.now() + ttl,
-        ip, device,
-      });
-      // Rev790: persistir a disco tras cada sesion nueva. Fire-and-forget.
-      void _persistPinSessions();
-      return tok;
-    }
-    function getPinSessionFromReq(req: any): { valid: boolean; alias?: string; isMaster?: boolean; level?: SecurityPin["level"] } {
-      const cookieHeader = req.headers.cookie as string | undefined;
-      if (!cookieHeader) return { valid: false };
-      const m = /(?:^|; )ihm_pin_session=([a-f0-9]+)/.exec(cookieHeader);
-      if (!m) return { valid: false };
-      const s = _pinSessions.get(m[1]);
-      if (!s) return { valid: false };
-      if (s.expiresMs < Date.now()) { _pinSessions.delete(m[1]); void _persistPinSessions(); return { valid: false }; }
-      return { valid: true, alias: s.alias, isMaster: s.isMaster, level: s.level };
-    }
-    // Exportar para que el middleware pueda usarlo desde access.ts.
-    (global as any)._ihmPinSessionCheck = getPinSessionFromReq;
-    // Rev735: helpers globales para atribuir fondeos/favoritos al user
-    // activo desde cualquier endpoint fuera de este scope.
+    await boatPin.init();
+    setSecurityLayerSource(() => boatPin.layerEnabled());
+    app.debug(`[IHM-ACCESS] security layer ${boatPin.layerEnabled() ? "ON" : "OFF"}`);
+    // Globals other endpoints use (requireControlAccess, anchor ownership).
+    (global as any)._ihmPinSessionCheck = (req: any) => boatPin.session(req);
     (global as any)._ihmActiveUserAlias = (req: any): string | null => {
-      try {
-        const s = getPinSessionFromReq(req);
-        return s.valid && s.alias ? s.alias : null;
-      } catch { return null; }
+      try { const s = boatPin.session(req); return s.valid && s.alias ? s.alias : null; } catch { return null; }
     };
     (global as any)._ihmActiveUserIsMaster = (req: any): boolean => {
-      try {
-        const s = getPinSessionFromReq(req);
-        return !!(s.valid && s.isMaster);
-      } catch { return false; }
+      try { const s = boatPin.session(req); return !!(s.valid && s.isMaster); } catch { return false; }
     };
-    /* Rev735: expone la lista de PINs para chequear permissions.editAnchorages
-       desde los endpoints /favorite y /history-delete. */
-    (global as any)._ihmGetPins = async () => {
-      try { return await loadPins(); } catch { return []; }
-    };
-
-    expressApp.get("/signalk-mareas-ihm/api/access/pin-status", async (_req: any, res: any) => {
-      res.set("Cache-Control", "no-store");
-      const pins = await loadPins();
-      res.json({ hasPin: pins.length > 0, count: pins.length, hasMaster: pins.some(p => p.isMaster) });
-    });
-    expressApp.get("/signalk-mareas-ihm/api/access/pins", async (req: any, res: any) => {
-      res.set("Cache-Control", "no-store");
-      const pins = await loadPins();
-      // Rev603: solo el maestro recibe el PIN en plano. Resto: omitir campo.
-      const session = getPinSessionFromReq(req);
-      const callerIsMaster = !!(session.valid && session.isMaster);
-      res.json(pins.map(p => {
-        const base: any = {
-          alias: p.alias,
-          createdMs: p.createdMs,
-          isMaster: p.isMaster,
-          level: p.level,
-          notes: p.notes,
-          expiresMs: p.expiresMs,
-          expired: typeof p.expiresMs === "number" && p.expiresMs < Date.now(),
-          // Rev621: último acceso.
-          lastAccessMs: p.lastAccessMs ?? null,
-          // Rev736: permisos granulares. Master siempre implícito true.
-          permissions: p.isMaster
-            ? { editAnchorages: true }
-            : { editAnchorages: !!(p.permissions && p.permissions.editAnchorages) },
-        };
-        // Rev622 (feedback Carlos): el maestro también ve su propio PIN
-        // en su ficha. Coherente con "es el PIN de tu barco". Los invitados
-        // NUNCA ven ningún PIN.
-        if (callerIsMaster && typeof p.pin === "string") {
-          base.pin = p.pin;
-        }
-        return base;
-      }));
-    });
-    // POST /api/access/pin-set
-    //   body: {pin, alias, level?, notes?, expiresMs?}
-    //   - Si NO hay PINs → crea el maestro. No requiere cookie. Ignora level
-    //     (será 'master').
-    //   - Si SÍ hay PINs → requiere cookie de maestro. Crea un PIN invitado.
-    expressApp.post("/signalk-mareas-ihm/api/access/pin-set", requireSkWrite, async (req: any, res: any) => {
-      res.set("Cache-Control", "no-store");
-      const body = req.body || {};
-      const pin = String(body.pin || "");
-      const alias = String(body.alias || "").trim() || "PIN";
-      const notes = String(body.notes || "").slice(0, 500);
-      const expiresMsRaw = body.expiresMs;
-      const expiresMs = (typeof expiresMsRaw === "number" && expiresMsRaw > 0) ? expiresMsRaw : null;
-      // Rev596: nivel siempre "full" para invitados (eliminado "self").
-      const guestLevel: SecurityPin["level"] = "full";
-      if (!/^\d{4,8}$/.test(pin)) {
-        res.status(400).json({ ok: false, error: "PIN_INVALID" });
-        return;
-      }
-      try {
-        const pins = await loadPins();
-        if (pins.length === 0) {
-          const created: SecurityPin = {
-            alias, hash: hashPin(pin), pin: pin, createdMs: Date.now(),
-            isMaster: true, level: "master", notes: "", expiresMs: null,
-            lastAccessMs: Date.now(), // Rev621: primer acceso = ahora.
-          };
-          pins.push(created);
-          await savePins(pins);
-          const tok = newPinSession(created.alias, true, "master", req, null);
-          const maxAgeSec = Math.floor(PIN_SESSION_TTL_MS / 1000);
-          res.setHeader("Set-Cookie", `ihm_pin_session=${tok}; Path=/signalk-mareas-ihm; HttpOnly; Max-Age=${maxAgeSec}; SameSite=Lax`);
-          res.json({ ok: true, alias, isMaster: true, level: "master", autoUnlock: true });
-          return;
-        }
-        const session = getPinSessionFromReq(req);
-        if (!session.valid || !session.isMaster) {
-          res.status(403).json({ ok: false, error: "MASTER_REQUIRED" });
-          return;
-        }
-        if (pins.some(p => p.alias === alias)) {
-          res.status(409).json({ ok: false, error: "ALIAS_DUPLICATE" });
-          return;
-        }
-        const h = hashPin(pin);
-        if (pins.some(p => p.hash === h)) {
-          res.status(409).json({ ok: false, error: "PIN_DUPLICATE" });
-          return;
-        }
-        pins.push({
-          alias, hash: h, pin: pin, createdMs: Date.now(),
-          isMaster: false, level: guestLevel, notes, expiresMs,
-        });
-        await savePins(pins);
-        res.json({ ok: true, alias, isMaster: false, level: guestLevel });
-      } catch (e: any) {
-        res.status(500).json({ ok: false, error: "PIN_SET_ERROR", message: e?.message ?? "unknown" });
-      }
-    });
-    // POST /api/access/pin-update {alias, level?, notes?, expiresMs?}
-    //   Solo maestro. No cambia PIN ni alias. expiresMs=null para quitar caducidad.
-    expressApp.post("/signalk-mareas-ihm/api/access/pin-update", async (req: any, res: any) => {
-      res.set("Cache-Control", "no-store");
-      const body = req.body || {};
-      const alias = String(body.alias || "").trim();
-      try {
-        const session = getPinSessionFromReq(req);
-        if (!session.valid || !session.isMaster) {
-          res.status(403).json({ ok: false, error: "MASTER_REQUIRED" });
-          return;
-        }
-        const pins = await loadPins();
-        const target = pins.find(p => p.alias === alias);
-        if (!target) { res.status(404).json({ ok: false, error: "ALIAS_NOT_FOUND" }); return; }
-        // Rev622 (feedback Carlos "no hay forma de editar mi maestro"): el
-        // maestro puede editar sus notas y cambiar su PIN. No puede caducar
-        // (siempre null) ni cambiar de nivel.
-        if (typeof body.notes === "string") target.notes = body.notes.slice(0, 500);
-        // Rev736: permisos granulares. Solo aplicables a guests (el master
-        // los tiene todos implícitamente).
-        if (!target.isMaster && body.permissions && typeof body.permissions === "object") {
-          target.permissions = target.permissions || {};
-          if (typeof body.permissions.editAnchorages === "boolean") {
-            target.permissions.editAnchorages = body.permissions.editAnchorages;
-          }
-        }
-        let expiresChanged = false;
-        if (target.isMaster) {
-          // Ignorar cualquier expiresMs recibido para el maestro.
-          await savePins(pins);
-          res.json({ ok: true, alias: target.alias, level: target.level, notes: target.notes, expiresMs: null, permissions: { editAnchorages: true } });
-          return;
-        }
-        if (Object.prototype.hasOwnProperty.call(body, "expiresMs")) {
-          const newExp = (typeof body.expiresMs === "number" && body.expiresMs > 0) ? body.expiresMs : null;
-          expiresChanged = (newExp !== target.expiresMs);
-          target.expiresMs = newExp;
-        }
-        // Rev596: nivel ya no es editable — todos los invitados son "full".
-        await savePins(pins);
-        // Rev605 (feedback Carlos: "cambio 1d→30d y la sesión no se actualiza"):
-        // si cambió la caducidad del PIN, propagar el nuevo TTL a las
-        // sesiones activas del mismo alias. Sin esto, la cookie viva mantiene
-        // el TTL original hasta el siguiente login.
-        if (expiresChanged) {
-          const now = Date.now();
-          const newSessionExpires = target.expiresMs == null
-            ? now + PIN_SESSION_MASTER_TTL_MS
-            : Math.max(0, target.expiresMs - now) + now;
-          for (const [tok, s] of _pinSessions.entries()) {
-            if (s.alias === target.alias && !s.isMaster) {
-              s.expiresMs = newSessionExpires;
-              _pinSessions.set(tok, s);
-            }
-          }
-        }
-        res.json({ ok: true, alias: target.alias, level: target.level, notes: target.notes, expiresMs: target.expiresMs, permissions: { editAnchorages: !!(target.permissions && target.permissions.editAnchorages) } });
-      } catch (e: any) {
-        res.status(500).json({ ok: false, error: "PIN_UPDATE_ERROR", message: e?.message ?? "unknown" });
-      }
-    });
-    // POST /api/access/pin-change-pwd {alias, newPin}
-    //   Solo maestro. Cambia el PIN numérico de un invitado (no del maestro:
-    //   para eso el maestro debe borrarse a sí mismo... pero no se puede,
-    //   así que pin-change-pwd para el maestro está admitido aquí también
-    //   PERO requiere la cookie maestro vigente).
-    expressApp.post("/signalk-mareas-ihm/api/access/pin-change-pwd", async (req: any, res: any) => {
-      res.set("Cache-Control", "no-store");
-      const body = req.body || {};
-      const alias = String(body.alias || "").trim();
-      const newPin = String(body.newPin || "");
-      if (!/^\d{4,8}$/.test(newPin)) {
-        res.status(400).json({ ok: false, error: "PIN_INVALID" });
-        return;
-      }
-      try {
-        const session = getPinSessionFromReq(req);
-        if (!session.valid || !session.isMaster) {
-          res.status(403).json({ ok: false, error: "MASTER_REQUIRED" });
-          return;
-        }
-        const pins = await loadPins();
-        const target = pins.find(p => p.alias === alias);
-        if (!target) { res.status(404).json({ ok: false, error: "ALIAS_NOT_FOUND" }); return; }
-        // Rev623 (feedback Carlos: "el master no puede cambiarse por
-        // cualquiera así de fácil"): al cambiar el PIN del maestro, exigir
-        // el PIN actual en body.currentPin. Para invitados no hace falta
-        // (el maestro decide).
-        if (target.isMaster) {
-          const currentPin = String(req.body?.currentPin || "");
-          if (hashPin(currentPin) !== target.hash) {
-            res.status(403).json({ ok: false, error: "CURRENT_PIN_MISMATCH" });
-            return;
-          }
-        }
-        const newHash = hashPin(newPin);
-        if (pins.some(p => p.alias !== alias && p.hash === newHash)) {
-          res.status(409).json({ ok: false, error: "PIN_DUPLICATE" });
-          return;
-        }
-        target.hash = newHash;
-        target.pin = newPin;
-        await savePins(pins);
-        _dropPinSessionsOf(target.alias, _pinTokFromReq(req)); // Rev901 (D06)
-        res.json({ ok: true, alias: target.alias });
-      } catch (e: any) {
-        res.status(500).json({ ok: false, error: "PIN_CHANGE_PWD_ERROR", message: e?.message ?? "unknown" });
-      }
-    });
-    // POST /api/access/pin-unlock
-    //   body: {pin}
-    //   - Verifica contra TODOS los PINs (maestro o invitado). Cookie HttpOnly.
-    expressApp.post("/signalk-mareas-ihm/api/access/pin-unlock", async (req: any, res: any) => {
-      res.set("Cache-Control", "no-store");
-      const body = req.body || {};
-      const pin = String(body.pin || "");
-      try {
-        const pins = await loadPins();
-        if (pins.length === 0) { res.json({ ok: false, error: "NO_PIN_SET" }); return; }
-        const h = hashPin(pin);
-        const match = pins.find(p => p.hash === h);
-        if (!match) { res.status(403).json({ ok: false, error: "PIN_MISMATCH" }); return; }
-        // Rev589: caducidad.
-        if (typeof match.expiresMs === "number" && match.expiresMs < Date.now()) {
-          res.status(403).json({ ok: false, error: "PIN_EXPIRED" });
-          return;
-        }
-        // Rev606 (feedback Carlos: "salen DOS sesiones maestro y puedo
-        // revocarme a mí mismo"): limpiar sesiones previas del mismo
-        // alias en el mismo IP+device antes de crear la nueva.
-        const myIp = _resolveClientIp(req);
-        const myDev = _shortDevice(String(req.headers?.["user-agent"] || ""));
-        let cleaned = 0;
-        for (const [oldTok, oldSession] of Array.from(_pinSessions.entries())) {
-          if (oldSession.alias === match.alias && oldSession.ip === myIp && oldSession.device === myDev) {
-            _pinSessions.delete(oldTok);
-            cleaned++;
-          }
-        }
-        if (cleaned > 0) void _persistPinSessions();
-        // Rev621: registrar último acceso.
-        match.lastAccessMs = Date.now();
-        try { await savePins(pins); } catch {}
-        const tok = newPinSession(match.alias, !!match.isMaster, match.level, req, match.expiresMs ?? null);
-        const maxAgeSec = Math.floor(PIN_SESSION_TTL_MS / 1000);
-        res.setHeader("Set-Cookie", `ihm_pin_session=${tok}; Path=/signalk-mareas-ihm; HttpOnly; Max-Age=${maxAgeSec}; SameSite=Lax`);
-        res.json({ ok: true, alias: match.alias, isMaster: !!match.isMaster, level: match.level, ttlMs: PIN_SESSION_TTL_MS });
-      } catch (e: any) {
-        res.status(500).json({ ok: false, error: "PIN_UNLOCK_ERROR", message: e?.message ?? "unknown" });
-      }
-    });
-    // Rev594: GET /api/access/sessions — solo maestro. Lista sesiones PIN
-    // activas con alias / dispositivo / IP / hora alta / minutos restantes.
-    // Permite al maestro saber quién tiene PIN abierto en qué dispositivo
-    // y revocar sesiones ajenas si conviene.
-    expressApp.get("/signalk-mareas-ihm/api/access/sessions", (req: any, res: any) => {
-      res.set("Cache-Control", "no-store");
-      const session = getPinSessionFromReq(req);
-      if (!session.valid || !session.isMaster) {
-        res.status(403).json({ ok: false, error: "MASTER_REQUIRED" });
-        return;
-      }
-      const now = Date.now();
-      const cookieMyTok = (() => {
-        const ch = req.headers.cookie as string | undefined;
-        if (!ch) return null;
-        const m = /(?:^|; )ihm_pin_session=([a-f0-9]+)/.exec(ch);
-        return m ? m[1] : null;
-      })();
-      const out: any[] = [];
-      for (const [tok, s] of _pinSessions.entries()) {
-        if (s.expiresMs < now) continue;
-        out.push({
-          tokenShort: tok.slice(0, 8),
-          alias: s.alias,
-          isMaster: s.isMaster,
-          level: s.level,
-          ip: s.ip,
-          device: s.device,
-          createdMs: s.createdMs,
-          expiresMs: s.expiresMs,
-          isMe: cookieMyTok === tok,
-        });
-      }
-      out.sort((a, b) => b.createdMs - a.createdMs);
-      res.json(out);
-    });
-    // POST /api/access/sessions/revoke {tokenShort} — solo maestro.
-    expressApp.post("/signalk-mareas-ihm/api/access/sessions/revoke", (req: any, res: any) => {
-      res.set("Cache-Control", "no-store");
-      const session = getPinSessionFromReq(req);
-      if (!session.valid || !session.isMaster) {
-        res.status(403).json({ ok: false, error: "MASTER_REQUIRED" });
-        return;
-      }
-      const short = String(req.body?.tokenShort || "");
-      if (!/^[a-f0-9]{8}$/.test(short)) {
-        res.status(400).json({ ok: false, error: "BAD_TOKEN" });
-        return;
-      }
-      let removed = 0;
-      for (const tok of Array.from(_pinSessions.keys())) {
-        if (tok.startsWith(short)) {
-          const s = _pinSessions.get(tok);
-          // Rev606: el maestro NO puede revocar otra sesión maestro (sólo
-          // hay un alias maestro; revocar sería revocarse a sí mismo).
-          if (s && s.isMaster) continue;
-          _pinSessions.delete(tok);
-          removed++;
-        }
-      }
-      if (removed > 0) void _persistPinSessions();
-      res.json({ ok: true, removed });
-    });
-    // POST /api/access/pin-lock
-    //   Cierra la sesión PIN actual (borra cookie).
-    expressApp.post("/signalk-mareas-ihm/api/access/pin-lock", (req: any, res: any) => {
-      res.set("Cache-Control", "no-store");
-      const cookieHeader = req.headers.cookie as string | undefined;
-      if (cookieHeader) {
-        const m = /(?:^|; )ihm_pin_session=([a-f0-9]+)/.exec(cookieHeader);
-        if (m && _pinSessions.delete(m[1])) void _persistPinSessions();
-      }
-      res.setHeader("Set-Cookie", `ihm_pin_session=; Path=/signalk-mareas-ihm; HttpOnly; Max-Age=0; SameSite=Lax`);
-      res.json({ ok: true });
-    });
-    // POST /api/access/pin-delete {alias}
-    //   - Requiere cookie de maestro.
-    //   - No se puede borrar al maestro.
-    expressApp.post("/signalk-mareas-ihm/api/access/pin-delete", async (req: any, res: any) => {
-      res.set("Cache-Control", "no-store");
-      const body = req.body || {};
-      const alias = String(body.alias || "").trim();
-      try {
-        const session = getPinSessionFromReq(req);
-        if (!session.valid || !session.isMaster) {
-          res.status(403).json({ ok: false, error: "MASTER_REQUIRED" });
-          return;
-        }
-        const pins = await loadPins();
-        const target = pins.find(p => p.alias === alias);
-        if (!target) { res.status(404).json({ ok: false, error: "ALIAS_NOT_FOUND" }); return; }
-        if (target.isMaster) { res.status(400).json({ ok: false, error: "CANNOT_DELETE_MASTER" }); return; }
-        const filtered = pins.filter(p => p.alias !== alias);
-        await savePins(filtered);
-        _dropPinSessionsOf(alias, null); // Rev901 (D06)
-        res.json({ ok: true, remaining: filtered.length });
-      } catch (e: any) {
-        res.status(500).json({ ok: false, error: "PIN_DELETE_ERROR", message: e?.message ?? "unknown" });
-      }
-    });
+    (global as any)._ihmGetPins = async () => { try { return boatPin.loadPins(); } catch { return []; } };
+    boatPin.registerRoutes(expressApp, "/signalk-mareas-ihm/api/access");
 
     expressApp.get("/signalk-mareas-ihm/api/stations", async (_req: any, res: any) => {
       try {

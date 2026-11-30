@@ -27,7 +27,13 @@ let _securityLayerEnabled = false;
 export function setSecurityLayerEnabled(v: boolean): void {
   _securityLayerEnabled = !!v;
 }
+// Rev933: the layer is owned by boat-pin.ts (on only while the boat has PINs).
+let _layerSource: (() => boolean) | null = null;
+export function setSecurityLayerSource(fn: () => boolean): void {
+  _layerSource = fn;
+}
 export function getSecurityLayerEnabled(): boolean {
+  if (_layerSource) { try { return !!_layerSource(); } catch { return _securityLayerEnabled; } }
   return _securityLayerEnabled;
 }
 
@@ -62,7 +68,7 @@ export function requireControlAccess(
   next: NextFunction,
 ): void {
   if (!skWriteAllowed(req)) { res.status(403).json({ ok: false, error: "SK_LOGIN_REQUIRED" }); return; }
-  if (!_securityLayerEnabled) { next(); return; }
+  if (!getSecurityLayerEnabled()) { next(); return; }
   const pinCheck = (globalThis as any)._ihmPinSessionCheck;
   if (typeof pinCheck === "function") {
     const r = pinCheck(req);
