@@ -195,7 +195,11 @@ export class BoatPin {
     const file = this.o.pinsFile;
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify({ version: 1, pins }, null, 1), { mode: 0o600 });
+    // The master's PIN is never kept in plain text (Carlos 2026-11-30: "si lo
+    // lee alguien ya está perdido"); only guests' PINs are, so the master can
+    // tell them again.
+    const clean = pins.map((p) => (p.isMaster && p.pin !== undefined ? { ...p, pin: undefined } : p));
+    fs.writeFileSync(tmp, JSON.stringify({ version: 1, pins: clean }, null, 1), { mode: 0o600 });
     fs.renameSync(tmp, file);
     this.cache = null;
   }
@@ -412,7 +416,7 @@ export class BoatPin {
           lastAccessMs: p.lastAccessMs ?? null,
           permissions: this.guestPermissions(p),
         };
-        if (master && typeof p.pin === "string") out.pin = p.pin;   // only the master sees PINs
+        if (master && !p.isMaster && typeof p.pin === "string") out.pin = p.pin;   // only the master sees guests' PINs; never the master's
         return out;
       }));
     });
