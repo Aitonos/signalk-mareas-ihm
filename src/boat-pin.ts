@@ -49,7 +49,8 @@ export interface SecurityPin {
   pin?: string;
   createdMs: number;
   isMaster: boolean;
-  level: "master" | "full";
+  /** Rev838: "full" = steer only; "admin" = steer + Technical (not the users). */
+  level: "master" | "full" | "admin";
   notes: string;
   expiresMs: number | null;
   lastAccessMs?: number | null;
@@ -181,13 +182,13 @@ export class BoatPin {
       pin: typeof p.pin === "string" ? p.pin : undefined,
       createdMs: Number(p.createdMs) || Date.now(),
       isMaster: false,
-      level: "full" as const,
+      level: (p.level === "admin" ? "admin" : "full") as SecurityPin["level"],
       notes: typeof p.notes === "string" ? p.notes : "",
       expiresMs: typeof p.expiresMs === "number" ? p.expiresMs : null,
       lastAccessMs: typeof p.lastAccessMs === "number" ? p.lastAccessMs : null,
       permissions: p.permissions && typeof p.permissions === "object" ? { ...p.permissions } : undefined,
     }));
-    out.forEach((p, i) => { p.isMaster = i === 0; p.level = i === 0 ? "master" : "full"; });
+    out.forEach((p, i) => { p.isMaster = i === 0; if (i === 0) p.level = "master"; });
     return out;
   }
 
@@ -335,6 +336,12 @@ export class BoatPin {
     const s = this.session(req);
     return !!(s.valid && s.isMaster);
   }
+  /** Rev838: technical actions - layer off, the master, or an admin PIN. */
+  allowsAdmin(req: any): boolean {
+    if (!this.layerEnabled()) return true;
+    const s = this.session(req);
+    return !!(s.valid && (s.isMaster || s.level === "admin"));
+  }
 
   private guestPermissions(p: SecurityPin): Record<string, boolean> {
     const out: Record<string, boolean> = {};
@@ -446,9 +453,10 @@ export class BoatPin {
         if (pins.some((p) => p.alias === alias)) { res.status(409).json({ ok: false, error: "ALIAS_DUPLICATE" }); return; }
         const h = hashPin(pin);
         if (pins.some((p) => p.hash === h)) { res.status(409).json({ ok: false, error: "PIN_DUPLICATE" }); return; }
-        pins.push({ alias, hash: h, pin, createdMs: now, isMaster: false, level: "full", notes, expiresMs });
+        const level: SecurityPin["level"] = b.level === "admin" ? "admin" : "full";
+        pins.push({ alias, hash: h, pin, createdMs: now, isMaster: false, level, notes, expiresMs });
         this.savePins(pins);
-        res.json({ ok: true, alias, isMaster: false, level: "full" });
+        res.json({ ok: true, alias, isMaster: false, level });
       } catch (e: any) {
         res.status(500).json({ ok: false, error: "PIN_SET_ERROR", message: e?.message ?? "unknown" });
       }
@@ -465,6 +473,8 @@ export class BoatPin {
         const target = pins.find((p) => p.alias === String(b.alias || "").trim());
         if (!target) { res.status(404).json({ ok: false, error: "ALIAS_NOT_FOUND" }); return; }
         if (typeof b.notes === "string") target.notes = b.notes.slice(0, 500);
+        // Rev838: steer only <-> admin. Live sessions follow (checked per request).
+        if (!target.isMaster && (b.level === "admin" || b.level === "full")) target.level = b.level;
         if (!target.isMaster && b.permissions && typeof b.permissions === "object") {
           target.permissions = target.permissions || {};
           for (const k of this.o.permissionKeys || []) {
