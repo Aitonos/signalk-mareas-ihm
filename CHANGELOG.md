@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.18.1] - 2026-12-02 (Rev937-939)
+
+### English
+
+**Fixed - one user per screen (Rev938).** A PIN typed on a screen that already holds a session replaces it; the old session no longer stays open and listed as connected. Same shared file as PyPilot New-UI 3.21.0.
+
+**Changed - users with a level in PyPilot New-UI (Rev937).** PyPilot New-UI 3.21.0 lets the master mark a user *steer only* or *admin*. In AnchorWatch Pro both work as any guest; the list and the PINs stay shared.
+
+### Español
+
+**Corregido - un usuario por pantalla (Rev938).** Un PIN metido en una pantalla que ya tiene una sesión la sustituye; la sesión anterior ya no queda abierta ni aparece como conectada. Mismo fichero común que PyPilot New-UI 3.21.0.
+
+**Cambiado - usuarios con nivel en PyPilot New-UI (Rev937).** PyPilot New-UI 3.21.0 deja al maestro marcar un usuario como *solo gobernar* o *admin*. En AnchorWatch Pro los dos funcionan como cualquier invitado; la lista y los PINs siguen siendo comunes.
+
 ## [2.18.0] - 2026-12-01 (Rev932-936)
 
 ### English
