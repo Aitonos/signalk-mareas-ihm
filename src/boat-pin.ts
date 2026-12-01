@@ -319,6 +319,11 @@ export class BoatPin {
   openSessionCookie(pin: SecurityPin, req: any, now = Date.now()): { cookie: string; ttlMs: number } {
     const ip = clientIp(req);
     const dev = shortDevice(String(req?.headers?.["user-agent"] || ""));
+    // pypilot-newui Rev841 (Carlos): one user per screen. A PIN typed on a
+    // screen that already holds a session (any user) replaces it: the
+    // browser keeps only the new cookie, so the old one would stay listed.
+    const current = this.tokenFromReq(req);
+    if (current) this.sessions.delete(current);
     for (const [tok, s] of Array.from(this.sessions.entries())) {
       if (s.alias === pin.alias && s.ip === ip && s.device === dev) this.sessions.delete(tok);
     }
