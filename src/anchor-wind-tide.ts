@@ -57,7 +57,8 @@ type Bin = { x: number; y: number; t: number; wx: number; wy: number; c: number 
 
 /** Robust (Huber) fit of p = A + R·u over the bins. */
 function irls(S: { x: number; y: number; ux: number; uy: number }[]): { Ax: number; Ay: number; R: number; medRes: number } | null {
-  let w = S.map(() => 1), sol: number[] | null = null;
+  const w = S.map(() => 1);
+  let sol: number[] | null = null;
   for (let it = 0; it < 12; it++) {   // Rev928: 12 is enough to converge, and cheaper on the Pi
     const M = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], v = [0, 0, 0];
     S.forEach((b, i) => {

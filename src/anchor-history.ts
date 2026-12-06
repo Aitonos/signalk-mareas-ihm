@@ -116,7 +116,7 @@ export class AnchorHistory {
  *  when the boat anchored, cuts there too (the later of the two wins). */
 export const UNDERWAY_KN = 1.5;
 export function currentAnchorage<T extends { t: number; lat: number; lng: number }>(fixes: T[], sinceMs: number | null = null): T[] {
-  let fx = sinceMs != null && Number.isFinite(sinceMs) ? fixes.filter((f) => f.t >= sinceMs) : fixes.slice();
+  const fx = sinceMs != null && Number.isFinite(sinceMs) ? fixes.filter((f) => f.t >= sinceMs) : fixes.slice();
   if (fx.length < 2) return fx;
   const bins: { t0: number; lat: number; lng: number; tMid: number }[] = [];
   let cur: T[] = [];
