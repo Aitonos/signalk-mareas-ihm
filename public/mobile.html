@@ -16131,9 +16131,16 @@ function m_updateAnchorBtnLabel(){
    en lugar de buscar variables internas del JS desktop que pueden no
    existir o tener nombre distinto. */
 function m_pollBottomBar(){
-  fetch('/signalk-mareas-ihm/api/anchor-watch/state').then(function(r){
-    return r.ok ? r.json() : null;
-  }).then(function(s){
+  /* Rev944 (auditoria 2026-12-06: la barra pedia el estado entero cada 2 s,
+     ~30 peticiones/min por pantalla, aunque el SSE ya lo trae). Si el SSE (o
+     el poll) dejo un estado de hace menos de 2 s, se pinta con ese; si no, se
+     pide como antes. Asi nunca va mas atrasada que antes. */
+  var _bbFresh = window.__lastFondeoState && (Date.now() - _lastStateRecvMs) < 2000;
+  (_bbFresh ? Promise.resolve(window.__lastFondeoState)
+    : fetch('/signalk-mareas-ihm/api/anchor-watch/state').then(function(r){
+        return r.ok ? r.json() : null;
+      })
+  ).then(function(s){
     if (!s) return;
     /* Rev185: cache global del último state para que m_renderMeteoWindy
        pueda usar las tideEvents sin re-fetch. */
@@ -16430,7 +16437,7 @@ function m_updateHeadingBottom(){
 var _mPollFast = document.body.classList.contains('m-pi-browser') ? 6000 : 2000;
 var _mPollMid  = document.body.classList.contains('m-pi-browser') ? 5000 : 2500;
 var _mPollSlow = document.body.classList.contains('m-pi-browser') ? 10000 : 3000;
-setInterval(m_pollBottomBar, _mPollFast);
+setInterval(_ihmWhenVisible(m_pollBottomBar), _mPollFast);   /* Rev944: con la pestana oculta no pregunta (las alarmas siguen por SSE) */
 
 /* Rev176: sincroniza la mini sparkline de presión y el grade de abrigo
    en la bottom bar leyendo de los elementos que el JS desktop ya actualiza.
