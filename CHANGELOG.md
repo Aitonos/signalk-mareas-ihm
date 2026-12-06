@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.19.1] - 2026-12-07 (Rev944)
+
+### English
+
+**Changed - far less network traffic from the visor (Rev944).** The bottom bar asked the server for the whole anchor-watch state every 2 seconds, about 30 requests a minute per screen, although the same state already arrives over the live stream (SSE). It now uses the state the stream brought when it is under 2 seconds old, and asks only when it is not, so it is never staler than before; with the tab hidden it does not ask at all (alarms keep coming over the stream). Measured on the boat: from about 28 to about 2 requests a minute.
+
+### Español
+
+**Cambiado - mucho menos tráfico de red desde el visor (Rev944).** La barra inferior pedía al servidor el estado completo del fondeo cada 2 segundos, unas 30 peticiones por minuto por pantalla, aunque ese mismo estado ya llega por el canal en vivo (SSE). Ahora usa el estado que trajo el canal si tiene menos de 2 segundos, y solo pregunta si no, así que nunca va más atrasada que antes; con la pestaña oculta no pregunta (las alarmas siguen llegando por el canal). Medido en el barco: de unas 28 a unas 2 peticiones por minuto.
+
 ## [2.19.0] - 2026-12-06 (Rev940-943)
 
 ### English
