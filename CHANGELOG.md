@@ -1,5 +1,23 @@
 # Changelog
 
+## [2.19.0] - 2026-12-06 (Rev940-943)
+
+### English
+
+**Removed - the built-in bathymetry overlay (Rev940).** It drew on a third-party tile service without permission to do so. The plugin no longer contacts that service, and the old token endpoint is gone.
+
+**Added - an optional external tile layer (Rev940, Rev943).** Under Settings → Offline charts you can paste a JSON description of a tile service you are entitled to use: an optional token request, headers and a `{z}/{x}/{y}` template. It shows as *External layer* in the layers panel, off by default; without a description it stays empty. Nothing is preconfigured.
+
+**Changed - the shared PIN file, in step with PyPilot New-UI 3.23.0 (Rev941-942).** `boat-pin.ts` can now keep the device behind each session, for PyPilot New-UI's device control. AnchorWatch Pro does not use it: nothing changes here.
+
+### Español
+
+**Quitado - la capa de batimetría de serie (Rev940).** Tiraba de un servicio de teselas de terceros sin permiso para hacerlo. El plugin ya no contacta con ese servicio y el antiguo endpoint de token desaparece.
+
+**Añadido - una capa de teselas externa opcional (Rev940, Rev943).** En Configuración → Cartas offline puedes pegar la descripción (JSON) de un servicio de teselas que tengas derecho a usar: petición de token opcional, cabeceras y una plantilla `{z}/{x}/{y}`. Aparece como *Capa externa* en el selector de capas, apagada de serie; sin descripción queda vacía. No viene ninguno configurado.
+
+**Cambiado - el fichero común de PINs, al día con PyPilot New-UI 3.23.0 (Rev941-942).** `boat-pin.ts` puede guardar el dispositivo de cada sesión, para el control por dispositivos de PyPilot New-UI. AnchorWatch Pro no lo usa: aquí no cambia nada.
+
 ## [2.18.1] - 2026-12-02 (Rev937-939)
 
 ### English

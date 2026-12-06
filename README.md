@@ -22,7 +22,7 @@ A single Signal K plugin that turns your boat computer into a serious **anchor w
 - 🏔️ **Shelter forecast** — 16-sector wind rose with automatic detection from OSM coastline + breakwaters, A-F grade + 0-100% protection score, 12 h strip, real-time downgrade from on-board vane/IMU.
 - 🌊 **On-board wave measurement** — 24 h history from your IMU (intensity, period, height by 5-minute bins).
 - 📊 **Anchoring calculator** — chain, scope, depth, swing prediction.
-- 🗺️ **Multi-layer chart viewer** — world bathymetry + Esri Satellite + OpenStreetMap + OpenSeaMap seamarks + offline MBTiles + Signal K registered charts, all with adjustable transparency. Plus **configurable national hydrographic chart layers** via a backend tile proxy (CORS + 30-day disk cache):
+- 🗺️ **Multi-layer chart viewer** — Esri Satellite + OpenStreetMap + OpenSeaMap seamarks + offline MBTiles + Signal K registered charts, all with adjustable transparency. Plus **configurable national hydrographic chart layers** via a backend tile proxy (CORS + 30-day disk cache):
   - **Free, ready to use (preconfigured)**: 🇪🇸 Spain (IHM ENC S-52), 🇫🇷 France (IGN Cartes littorales), 🇺🇸 USA (NOAA ENC), 🇳🇴 Norway (Kartverket), 🇫🇮 Finland (Traficom Merikarttasarja) and 🇨🇦 Canada (CHS NONNA bathymetry).
   - **Restricted, bring your own URL / API key**: 🇵🇹 Portugal (IH ENC — free registration required) and 🇫🇷 France SHOM RASTER (paid subscription + INSPIRE key). The config modal in the app shows a hint per service explaining where to request the URL and links the official portal.
 - 🌧️ **Live rain radar** — RainViewer overlay with animated timeline (~2 h of past frames + ~30 min nowcast, play/pause + slider), adjustable opacity, no API key. Enabling radar temporarily extends the map's min-zoom so you can zoom out enough to see a continent-wide cloud pattern.
@@ -111,13 +111,14 @@ Most anchor watch apps are paid, closed source, single-device and tied to a vend
 
 #### Charts & layers
 - **Base layers**: Esri Satellite, Bing Hybrid, Esri Clarity, Google Satellite, OpenStreetMap.
-- **Bathymetry overlay** and **OpenSeaMap** seamarks always available.
+- **OpenSeaMap** seamarks always available.
 - **National hydrographic charts by country** (configurable panel, WMS / WMTS / XYZ, backend proxy with 30-day disk cache):
   - ✅ **Free & preconfigured** (green ✓ badge, one-click enable): 🇪🇸 Spain IHM ENC S-52, 🇫🇷 France IGN "Cartes littorales", 🇺🇸 USA NOAA ENC, 🇳🇴 Norway Kartverket, 🇫🇮 Finland Traficom Merikarttasarja A public, 🇨🇦 Canada CHS NONNA 10 bathymetry.
   - ⚠ **Restricted / bring your own URL** (warning badge, click the ⚙ to configure): 🇵🇹 Portugal IH ENC (free registration with the Portuguese Hydrographic Institute) and 🇫🇷 France SHOM RASTER MARINE (paid subscription + INSPIRE key). The config modal in the app shows a bilingual hint per service — where to request access, what URL format is expected, whether an API key is needed, and links to the official portal.
   - Each activated country layer routes through the plugin's own tile proxy that resolves CORS, caches tiles on disk for 30 days and normalises WMS 1.1.x / 1.3.x quirks.
 - **🌧 Live rain radar** — RainViewer overlay (past + nowcast frames) with adjustable opacity, no API key required.
 - **MBTiles offline** — drop your `.mbtiles` files in a folder and they show up automatically.
+- **External tile layer** *(advanced, opt-in)* — in the offline charts settings, paste a JSON description of a tile service you are entitled to use (optional token request, headers and a `{z}/{x}/{y}` template). It shows as *External layer* in the layers panel, off by default. Nothing is preconfigured.
 - **Signal K registered charts** — any chart you've registered with Signal K appears as a layer.
 - **Per-layer opacity slider** with default values you can tweak.
 - **🔍 Worldwide port search** from the sidebar (OpenStreetMap Nominatim, prioritises marina / harbour / dock / bay), one click flies the map to the port and disables auto-follow so you stay put.
