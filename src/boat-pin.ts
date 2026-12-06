@@ -68,6 +68,9 @@ export interface PinSession {
   device: string;
   /** Hash of the PIN when the session opened: a changed PIN ends it. */
   hash?: string;
+  /** pypilot-newui Rev857: the plugin's own id of the device (its device
+   *  cookie), when the plugin gives one (BoatPinOptions.deviceIdOf). */
+  deviceId?: string;
 }
 
 export interface SessionCheck { valid: boolean; alias?: string; isMaster?: boolean; level?: SecurityPin["level"] }
@@ -91,6 +94,9 @@ export interface BoatPinOptions {
   /** Optional: a PIN the plugin accepted before this layer existed. Called
    *  only when the shared list is empty; true = make it the master. */
   legacyPinMatches?: (pin: string) => boolean;
+  /** Optional (pypilot-newui Rev857): the device behind a request, kept in
+   *  each session so the plugin can tell the person and the device apart. */
+  deviceIdOf?: (req: any) => string | null;
   log?: (msg: string) => void;
 }
 
@@ -252,6 +258,8 @@ export class BoatPin {
       device: req ? shortDevice(String(req.headers?.["user-agent"] || "")) : "?",
       hash: pin.hash,
     });
+    const devId = req && this.o.deviceIdOf ? this.o.deviceIdOf(req) : null;
+    if (devId) this.sessions.get(tok)!.deviceId = devId;
     this.persist();
     return { tok, ttlMs };
   }
@@ -573,7 +581,8 @@ export class BoatPin {
       for (const [tok, s] of this.sessions.entries()) {
         if (s.expiresMs < now) continue;
         out.push({ tokenShort: tok.slice(0, 8), alias: s.alias, isMaster: s.isMaster, level: s.level,
-          ip: s.ip, device: s.device, createdMs: s.createdMs, expiresMs: s.expiresMs, isMe: myTok === tok });
+          ip: s.ip, device: s.device, createdMs: s.createdMs, expiresMs: s.expiresMs, isMe: myTok === tok,
+          deviceId: s.deviceId ?? null });
       }
       out.sort((a, b) => b.createdMs - a.createdMs);
       res.json(out);

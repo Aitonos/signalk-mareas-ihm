@@ -519,7 +519,7 @@ body.mobile-ui #m-confirm-pop .popup-box{
 /* ============================================================
  * Rev171: MARINE TABLET UI — touch-first, dashboard-grade
  * ============================================================
- * Diseño basado en B&G Vulcan / Garmin BlueChart / Navionics:
+ * Diseño basado en los plotters de cockpit habituales:
  *  - Botones GRANDES (80-90 px) con icon 36-40 px + LABEL legible
  *  - Fuentes >= 16 px en cuerpo, 22-28 px en valores numéricos
  *  - Header de modal 64 px con título 22 px y back arrow GRANDE
@@ -3241,10 +3241,10 @@ body.mobile-ui #shelter-hours .sh-hr{flex:0 0 60px!important}
            Wrapper .lyr-slider-wrap con position:relative; el .lyr-val se
            posiciona absoluto a left:var(--val-pct). Se oculta vía clase
            .dragging añadida en pointerdown.
-           SonarChart → Batimetría (sin referencias comerciales por R-RULES). -->
+           Rev943: la capa de teselas externa (opt-in, receta privada) se llama "Capa externa" y sale apagada. -->
       <div class="lyr-row"><input type="checkbox" id="chk-sat" checked onchange="tL('sat',this.checked)"><label for="chk-sat" data-i18n="cap_satelite">Satélite (Esri)</label><div class="lyr-slider-wrap"><span class="lyr-val" id="val-sat" style="--val-pct:100%">100</span><input type="range" class="lyr-opa" min="10" max="100" value="100" oninput="opaL('sat',this.value);_updLyrVal('sat',this.value)"></div></div>
       <div style="font-size:13px;color:#ccc;font-weight:600;margin:6px 0 2px"data-i18n="info_fondo">Información de fondo</div>
-      <div class="lyr-row"><input type="checkbox" id="chk-nav" checked onchange="tL('nav',this.checked)"><label for="chk-nav" data-i18n="cap_batimetria">Batimetría</label><div class="lyr-slider-wrap"><span class="lyr-val" id="val-nav" style="--val-pct:3.33%">13</span><input type="range" class="lyr-opa" min="10" max="100" value="13" oninput="opaL('nav',this.value);_updLyrVal('nav',this.value)"></div></div>
+      <div class="lyr-row"><input type="checkbox" id="chk-nav" onchange="tL('nav',this.checked)"><label for="chk-nav" data-i18n="cap_batimetria">Capa externa</label><div class="lyr-slider-wrap"><span class="lyr-val" id="val-nav" style="--val-pct:3.33%">13</span><input type="range" class="lyr-opa" min="10" max="100" value="13" oninput="opaL('nav',this.value);_updLyrVal('nav',this.value)"></div></div>
       <!-- Rev812: chk-ihm eliminado; movido al grupo "Cartas por Paises" como placeholder ihm-es-enc. -->
 
       <div style="font-size:13px;color:#ccc;font-weight:600;margin:6px 0 2px"data-i18n="otras_capas">Otras capas base</div>
@@ -3752,7 +3752,7 @@ function _ihmDedupFetch(url, opts){
   return p;
 }
 /* Monkey-patch de fetch global. SOLO intercepta GET/HEAD que empiezan por
-   nuestro prefijo B ('/signalk-mareas-ihm/'). Externos (Navionics, Open-Meteo,
+   nuestro prefijo B ('/signalk-mareas-ihm/'). Externos (Open-Meteo,
    Windy, Nominatim, RainViewer, geocoding externos) van directos sin cambio.
    POSTs y otros metodos passthrough sin dedup. */
 var _IHM_ORIG_FETCH = window.fetch.bind(window);
@@ -5687,7 +5687,7 @@ var _i18n={
   riesgo_varada_long:{es:'Riesgo varada en bajamar',en:'Grounding risk at low tide'},
   capas_base:{es:'Capas base',en:'Base layers'},
   info_fondo:{es:'Información de fondo',en:'Background info'},
-  cap_batimetria:{es:'Batimetría',en:'Bathymetry'},
+  cap_batimetria:{es:'Capa externa',en:'External layer'},
   audio_bloqueado:{es:'Audio bloqueado — TOCA aquí para activar alarmas',en:'Audio blocked — TAP here to enable alarms'},
   m_favorito:{es:'Favorito',en:'Favorite'},
   /* Rev310: bottom bar labels */
@@ -7070,21 +7070,21 @@ window.addEventListener('resize', _applyUiScale);
    atajar la causa raíz por backend (ETag+304+keepAlive en Rev siguiente). */
 function init(){
   _applyUiScale();
-  /* Rev737 (Hoekens catch-up "antimeridian wrap"): worldCopyJump:true
+  /* Rev737 (antimeridian wrap): worldCopyJump:true
      hace que el mapa haga wrap cuando el user paneea cruzando ±180° de
      longitud — cuando salta al "world copy" adyacente, los markers/tracks
      que están en el copy original desaparecen. Con este flag Leaflet los
      re-proyecta al copy visible. Coste cero para users que no cruzan la
      línea de fecha; salvavidas para los que sí (Pacífico). */
   map=L.map('map',{zoomControl:true,attributionControl:true,minZoom:12,maxZoom:22,zoomSnap:1,zoomDelta:1,wheelPxPerZoomLevel:120,worldCopyJump:true}).setView([42.24,-8.72],16);
-  /* Rev737 (Hoekens catch-up "Navico MFDs wheel invert"): las consolas
-     B&G / Navico reportan wheel deltas con el signo invertido → hacer
+  /* Rev737: los navegadores de algunas consolas de plotter (MFD)
+     reportan wheel deltas con el signo invertido → hacer
      scroll para acercarte AJEE el mapa. Detectar por user-agent e
      invertir el handler solo en ese caso; browsers desktop sin cambios. */
   try {
     var ua = navigator.userAgent || '';
-    var isNavico = /Navico|Zeus|Vulcan|B&G|Simrad-Chart/i.test(ua);
-    if (isNavico) {
+    var isMfdUa = /Navico|Zeus|Vulcan|B&G|Simrad-Chart/i.test(ua);
+    if (isMfdUa) {
       map.scrollWheelZoom.disable();
       map.getContainer().addEventListener('wheel', function(e){
         e.preventDefault(); e.stopPropagation();
@@ -7101,18 +7101,19 @@ function init(){
   map.on('zoomstart',function(){/* keep follow even on zoom */});
   osmL=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:22,maxNativeZoom:19,subdomains:'abc'});
   seaL=L.tileLayer('https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png',{maxZoom:22,maxNativeZoom:18,opacity:.8});
-  /* === LAYER Z-ORDER: ESRI (base) → Batimetría → IHM (top: sustrato) === */
+  /* === LAYER Z-ORDER: ESRI (base) → capa externa → IHM (top: sustrato) === */
   /* 1. ESRI Satellite — base context.
      Rev320: añadido errorTileUrl (placeholder transparente) y on('tileerror')
      que loguea para diagnóstico. Si Esri rate-limita, los tiles se quedaban
      en blanco para siempre sin error visible — ahora al menos sabes que falló. */
   satL=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:22,maxNativeZoom:19,attribution:'Esri',crossOrigin:true,errorTileUrl:''}).addTo(map);
   satL.on('tileerror', function(e){ try{ console.warn('[IHM-TILES] Esri tileerror', e.coords); }catch(_){} });
-  /* 2. Batimetría (proxy externo) — bathymetry reference, below IHM.
-     Rev310: opacidad por defecto 0.13 (antes 0.75) — el usuario prefiere
-     verla muy sutil mezclada con la base. */
+  /* 2. Capa de teselas externa (proxy opt-in) — referencia, debajo de IHM.
+     El backend sirve esta capa solo si hay una receta de proveedor externo
+     configurada (config externalTileProvider); sin ella devuelve transparente.
+     Por eso NO se añade al mapa por defecto: el que configure la receta la
+     activa desde el selector de capas ("nav"). Opacidad 0.13. */
   navL=L.tileLayer(B+'/navtiles/{z}/{x}/{y}.png?layer=1',{maxZoom:22,opacity:.13});
-  navL.addTo(map);
   /* 3. IHM — ChartServer S-52 — TOP OVERLAY: substrate, lights, soundings.
      Rev310: opacidad por defecto 0.13 (antes 0.6). */
   ihmL=L.tileLayer.wms('https://ideihm.covam.es/encwms?',{
@@ -8887,7 +8888,7 @@ function processPollData(s){
          de redraws de TODAS las capas tile. Cada redraw cancelaba tiles in-flight
          (NS_BINDING_ABORTED en masa visto en consola Firefox) y volvía a pedirlas.
          Si la primera tanda no terminaba en 200ms, se reiniciaba; idem 500/1000/2000.
-         Con upstream Navionics a ~500ms por tile, la carga inicial NUNCA podía
+         Con un upstream de teselas a ~500ms por tile, la carga inicial NUNCA podía
          estabilizar y tardaba 20 segundos. Reducido a un único redraw a 600ms,
          lo suficiente para corregir si invalidateSize inicial detectó dimensiones
          mal del contenedor pero sin reiniciar tiles que ya están cargando. */
@@ -17537,7 +17538,7 @@ window.m_telegramTest = function(){
     if (res.ok && res.j && res.j.ok) _m_tgSay(st, en?'✓ Sent — check Telegram on your phone':'✓ Enviado — mira Telegram en el móvil', '#3aa856');
   });
 };
-/* Rev737 (Hoekens catch-up): dispara alarma de prueba durante 10 s. */
+/* Rev737: dispara alarma de prueba durante 10 s. */
 window.m_testAlarmFire = function(kind){
   var st = document.getElementById('m-testalarm-status');
   if (st){ st.textContent = (_lang==='en')?'⏳ Firing…':'⏳ Disparando…'; st.style.color = '#9ad'; }
@@ -20961,9 +20962,80 @@ window.m_wizardStep_mbtiles = function(body){
            + '<a href="/admin/#/serverConfiguration/plugins/@signalk-charts-plugin" target="_blank" style="display:inline-block;background:rgba(255,255,255,.10);color:#ffb23f;border:1px solid rgba(255,178,63,.45);padding:12px 20px;font-size:18px;font-weight:800;border-radius:10px;text-decoration:none">'
            + ((lang==='en')?'🗂️ SignalK charts plugin ↗':'🗂️ Plugin cartas de SignalK ↗')
            + '</a></div>';
+      /* Capa de teselas externa (avanzado, opt-in). El plugin no trae ningún
+         proveedor con marca: aquí se pega una "receta" JSON (compartida en
+         privado) con la URL del token, cabeceras y plantilla de la tesela.
+         Sin receta, la capa "nav" del selector sirve transparente. */
+      html += '<div style="margin-top:20px;padding:16px 20px;background:rgba(154,170,204,.10);border:1px solid rgba(154,170,204,.30);border-radius:10px">'
+           + '<div style="font-size:19px;font-weight:800;color:#fff;margin-bottom:6px">'
+           + ((lang==='en')?'🧩 External tile layer (advanced)':'🧩 Capa de teselas externa (avanzado)')
+           + '</div>'
+           + '<div style="font-size:16px;color:#cfd8dc;line-height:1.5;margin-bottom:10px">'
+           + ((lang==='en')
+             ? 'Paste a provider "recipe" (JSON) shared privately with you: token URL, headers and tile template. Without it, the "nav" layer in the layers panel stays empty. You are responsible for respecting the provider\'s terms.'
+             : 'Pega una "receta" de proveedor (JSON) que te hayan compartido en privado: URL del token, cabeceras y plantilla de la tesela. Sin ella, la capa "nav" del selector queda vacía. Eres responsable de cumplir las condiciones del proveedor.')
+           + '</div>'
+           + '<textarea id="m-wiz-exttile" rows="7" placeholder=\'{ "tileUrl": "https://.../{z}/{x}/{y}..." }\' style="width:100%;padding:12px 14px;font-size:14px;font-family:ui-monospace,Menlo,Consolas,monospace;background:rgba(0,0,0,.35);color:#fff;border:2px solid rgba(255,255,255,.20);border-radius:10px;box-sizing:border-box;resize:vertical"></textarea>'
+           + '<div style="display:flex;gap:12px;align-items:center;margin-top:10px;flex-wrap:wrap">'
+           +   '<button onclick="m_extTileSave()" style="background:var(--org);color:#0a1929;border:none;padding:12px 20px;font-size:17px;font-weight:900;border-radius:10px;cursor:pointer">'
+           +   ((lang==='en')?'💾 Save recipe':'💾 Guardar receta')
+           +   '</button>'
+           +   '<span id="m-wiz-exttile-status" style="font-size:15px;font-weight:700"></span>'
+           + '</div></div>';
       html += '</div>';
       body.innerHTML = html;
+      /* Rellena el textarea con la receta actual (si la hay). */
+      fetch(A+'/plugin-options',{cache:'no-store'})
+        .then(function(r){return r.ok?r.json():null;}).catch(function(){return null;})
+        .then(function(pj){
+          var ta = document.getElementById('m-wiz-exttile');
+          var st = document.getElementById('m-wiz-exttile-status');
+          if (!ta || !pj || !pj.options) return;
+          if (pj.options.externalTileProvider) ta.value = pj.options.externalTileProvider;
+          if (st){
+            var setd = !!pj.options.externalTileProviderSet;
+            st.textContent = setd ? ((_lang==='en')?'✓ Recipe stored':'✓ Receta guardada') : ((_lang==='en')?'No recipe — layer off':'Sin receta — capa apagada');
+            st.style.color = setd ? '#3aa856' : '#9ad';
+          }
+        });
     });
+};
+/* Guarda la receta de teselas externas. Valida que sea JSON con tileUrl antes
+   de enviar, para no guardar basura. Cadena vacía = borrar la receta. */
+window.m_extTileSave = function(){
+  var ta = document.getElementById('m-wiz-exttile');
+  var st = document.getElementById('m-wiz-exttile-status');
+  if (!ta) return;
+  var raw = (ta.value||'').trim();
+  if (raw){
+    try {
+      var p = JSON.parse(raw);
+      if (!p || typeof p.tileUrl !== 'string' || p.tileUrl.indexOf('{z}') < 0){
+        if (st){ st.textContent = (_lang==='en')?'✗ Needs a tileUrl with {z}':'✗ Falta tileUrl con {z}'; st.style.color='#e53935'; }
+        return;
+      }
+    } catch(e){
+      if (st){ st.textContent = (_lang==='en')?'✗ Invalid JSON':'✗ JSON inválido'; st.style.color='#e53935'; }
+      return;
+    }
+  }
+  if (st){ st.textContent = (_lang==='en')?'Saving…':'Guardando…'; st.style.color='#9ad'; }
+  fetch(A+'/plugin-options',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({options:{externalTileProvider:raw}})})
+    .then(function(r){
+      if (r.status===401||r.status===403){
+        if (typeof m_cfgSkPathsAuthPopup==='function') m_cfgSkPathsAuthPopup('/api/plugin-options');
+        throw new Error('auth');
+      }
+      return r.ok?r.json():null;
+    })
+    .then(function(j){
+      if (!j){ if(st){st.textContent=(_lang==='en')?'✗ Save failed':'✗ Fallo al guardar';st.style.color='#e53935';} return; }
+      if (st){
+        st.textContent = raw ? ((_lang==='en')?'✓ Saved — enable the "nav" layer':'✓ Guardada — activa la capa "nav"') : ((_lang==='en')?'✓ Recipe cleared':'✓ Receta borrada');
+        st.style.color = '#3aa856';
+      }
+    })
+    .catch(function(e){ if(e&&e.message==='auth')return; if(st){st.textContent=(_lang==='en')?'✗ Save failed':'✗ Fallo al guardar';st.style.color='#e53935';} });
 };
 window.m_wizardMbtCopyPath = function(){
   var el = document.getElementById('m-wiz-mbt-path');

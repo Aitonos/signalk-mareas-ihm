@@ -132,7 +132,7 @@ function isPositionValue(v: unknown): v is PositionValue {
 // timestamp + git hash so we can verify exactly which build is running on the Pi
 // without ambiguity. ("¿Qué versión tengo deployada?" → /api/paths or landing.)
 const PLUGIN_VERSION: string = (esmRequire("../package.json") as { version: string }).version;
-const PLUGIN_REVISION = "Rev939";
+const PLUGIN_REVISION = "Rev943";
 
 // Rev478 (C-17): schemaVersion=2. Introduce bloque `grounding` (FSM Physics/
 // Config/Notification de Rev477) y `gpsAgeMs` (C-12). Frontend cacheado con
@@ -1707,6 +1707,37 @@ export default function (app: SignalKApp): Plugin {
       });
     } catch { /* ignore */ }
   }
+  // ── Proveedor de teselas externo (opcional, opt-in por config) ──
+  // El plugin público NO trae ningún proveedor de teselas con marca ni URL
+  // propietaria. El usuario que quiera una capa de teselas externa (p. ej. la
+  // batimetría que antes venía fija) pega en la config una "receta" JSON con la
+  // URL del token, las cabeceras y la plantilla de la tesela. Sin receta, el
+  // endpoint /navtiles sirve transparente y la capa no se ve. La receta se
+  // comparte de forma privada entre quienes tengan derecho a usar ese servicio;
+  // la responsabilidad de cumplir sus condiciones es de quien la rellena.
+  type ExtTileProvider = {
+    tokenUrl?: string;                       // opcional: servicio que entrega un token efímero
+    tokenHeaders?: Record<string, string>;   // cabeceras para la petición de token
+    tokenFields?: { config?: string; bearer?: string }; // campos del JSON de respuesta
+    tileUrl: string;                         // plantilla: {z} {x} {y} {layer} {config} {bearer}
+    tileHeaders?: Record<string, string>;    // valores admiten {config} {bearer}
+  };
+  let _extTileProvider: ExtTileProvider | null = null;
+  function _loadExtTileProvider(props: any): void {
+    _extTileProvider = null;
+    try {
+      const raw = String(props?.externalTileProvider || "").trim();
+      if (!raw) return;
+      const p = JSON.parse(raw);
+      if (p && typeof p.tileUrl === "string" && p.tileUrl.includes("{z}")) {
+        _extTileProvider = p as ExtTileProvider;
+      } else {
+        app.debug("[IHM-EXTTILES] receta inválida: falta tileUrl con {z}");
+      }
+    } catch (e: any) {
+      app.debug(`[IHM-EXTTILES] JSON de receta inválido: ${e?.message ?? e}`);
+    }
+  }
   let _telegramBotToken: string = "";
   let _telegramChatId: string = "";              // del schema (manual)
   let _telegramChatIdCached: string = "";        // de ihmCache (auto-detect)
@@ -2343,6 +2374,7 @@ export default function (app: SignalKApp): Plugin {
     };
     _aisfriendsStartIfConfigured(props);
     await _refreshCurrentLang(props);
+    _loadExtTileProvider(props);
     _telegramBotToken = String((props as any)?.telegramBotToken || "").trim();
     _telegramBotUsername = "";
     _telegramChatId   = String((props as any)?.telegramChatId   || "").trim();
@@ -5298,6 +5330,9 @@ try {
          "always": fuerza el nuestro (sobreescribe otros).
          "never": no publica nunca (solo visor interno). */
       "tidePublishToSk",
+      // Receta JSON (opt-in) de un proveedor de teselas externo. Vacío por
+      // defecto; el que lo use pega su receta (compartida en privado).
+      "externalTileProvider",
     ] as const;
     const _maskSecret = (s: string) => {
       if (!s || typeof s !== "string") return "";
@@ -5426,6 +5461,7 @@ try {
         }
         // Extras informativos para la UI
         out.telegramChatIdAutoDetected = _telegramChatIdCached || null;
+        out.externalTileProviderSet = !!cfg.externalTileProvider;
         res.json({ options: out, keys: PLUGIN_OPTS_KEYS });
       } catch (e: any) { res.status(500).json({ error: String(e?.message ?? e) }); }
     });
@@ -5484,6 +5520,12 @@ try {
             // Rev756: mismo patrón para aisfriends.
             if (applied.includes("aisfriendsToken") && _aisfriendsStartIfConfigured) {
               _aisfriendsStartIfConfigured(cur).catch(() => { /* logged in helper */ });
+            }
+            // Receta de proveedor de teselas externo: recargar en caliente e
+            // invalidar el cache de token por si cambió el proveedor.
+            if (applied.includes("externalTileProvider")) {
+              _loadExtTileProvider(cur);
+              _extTokenCache = null;
             }
             // Rev897 (feedback Diego): Telegram también en caliente. Si SK no
             // reiniciaba el plugin, el token nuevo no se usaba hasta reiniciar.
@@ -9434,15 +9476,15 @@ expressApp.get("/signalk-mareas-ihm/tiles/:set/:z/:x/:y.:ext", (req: any, res: a
   }
 });
 
-// ── Batimetría proxy (CORS bypass para servidor de tiles externo) ──
-// Rev340: agente HTTPS con keepAlive permanente al upstream Navionics. Sin
-// esto cada tile pagaba handshake TCP+TLS nuevo (~200-500ms en red marina).
-// QA log Rev339 mostró navtiles a 256-850ms cada una, dominado por handshake.
-// Con keepAlive el handshake se paga UNA VEZ y el resto de tiles reutilizan
-// la conexión TLS → tiempo por tile baja a ~50-150ms. maxSockets=10 es
-// prudente: suficiente para absorber ráfagas de pan/zoom sin enfadar al
-// rate-limiter de Navionics (que con 100 sockets simultáneos devuelve 429).
-const navionicsAgent = new https.Agent({
+// ── Proxy de teselas externas (CORS bypass para un servidor de teselas) ──
+// El proveedor NO está fijado en el código: se lee de la receta opt-in
+// `_extTileProvider` (config `externalTileProvider`). Sin receta, /navtiles
+// sirve transparente. Agente HTTPS con keepAlive permanente al upstream: sin
+// esto cada tesela pagaba handshake TCP+TLS nuevo (~200-500ms en red marina).
+// Con keepAlive el handshake se paga UNA VEZ y el resto reutilizan la conexión
+// TLS → ~50-150ms por tesela. maxSockets=10 es prudente: absorbe ráfagas de
+// pan/zoom sin que el upstream devuelva 429 por exceso de conexiones.
+const extTileAgent = new https.Agent({
   keepAlive: true,
   keepAliveMsecs: 30_000,
   maxSockets: 10,
@@ -9458,38 +9500,43 @@ const NAVTILE_RAM_MAX = 800;
 
 // Rev340: in-flight coalescing — si dos requests piden la misma tile
 // simultáneamente (pasa en pan agresivo con varias capas activas), reusamos
-// la misma Promise. Sin esto, las dos disparan https.get a Navionics
+// la misma Promise. Sin esto, las dos disparan https.get al upstream
 // independientemente → doble ancho de banda + posible 429 rate-limit.
 const _navtileInFlight: Map<string, Promise<{ buf: Buffer; ct: string }>> = new Map();
 
-// Rev340: rev bumpable de los ETags servidos al cliente. Cuando se detecte
-// que Navionics actualizó la cartografía, subir a "v2" para invalidar TODOS
-// los caches de cliente (devolver 200 con cuerpo en lugar de 304). Cartografía
-// Navionics se actualiza con frecuencia anual o mayor, así que "v1" es estable
-// para uso náutico recreativo.
+// Rev340: rev bumpable de los ETags servidos al cliente. Cuando el proveedor
+// externo actualice su cartografía, subir a "v2" para invalidar TODOS los
+// caches de cliente (devolver 200 con cuerpo en lugar de 304). La cartografía
+// suele cambiar con frecuencia anual o mayor, así que "v1" es estable.
 const NAVTILES_REV = "v1";
 
-let _chTokenCache: { token: string; bearer: string; ts: number } | null = null;
-const CHART_TOKEN_TTL = 5 * 60 * 1000; // 5 minutes
+let _extTokenCache: { config: string; bearer: string; ts: number } | null = null;
+const EXT_TOKEN_TTL = 5 * 60 * 1000; // 5 minutes
 
-function fetchChartTokens(): Promise<{ token: string; bearer: string }> {
-  if (_chTokenCache && (Date.now() - _chTokenCache.ts < CHART_TOKEN_TTL)) {
-    return Promise.resolve({ token: _chTokenCache.token, bearer: _chTokenCache.bearer });
+// Pide al servicio de la receta un token efímero (config + bearer). Si la
+// receta no define tokenUrl, devuelve vacíos (proveedor de teselas sin token).
+function fetchExtToken(): Promise<{ config: string; bearer: string }> {
+  const prov = _extTileProvider;
+  if (!prov || !prov.tokenUrl) return Promise.resolve({ config: "", bearer: "" });
+  if (_extTokenCache && (Date.now() - _extTokenCache.ts < EXT_TOKEN_TTL)) {
+    return Promise.resolve({ config: _extTokenCache.config, bearer: _extTokenCache.bearer });
   }
+  const tokenUrl = prov.tokenUrl;
+  const headers = prov.tokenHeaders || {};
+  const cfgField = prov.tokenFields?.config || "config";
+  const bearerField = prov.tokenFields?.bearer || "bearer";
   return new Promise((resolve, reject) => {
-    const req = https.get("https://maps.garmin.com/marine/api/getNavionicsTokens", {
-      headers: { "Origin": "https://maps.garmin.com", "Referer": "https://maps.garmin.com/" }
-    }, (resp) => {
+    const req = https.get(tokenUrl, { headers }, (resp) => {
       let data = "";
       resp.on("data", (c: string) => data += c);
       resp.on("end", () => {
         try {
           const j = JSON.parse(data);
-          const token = j.configuration_token || "";
-          const bearer = j.access_token || "";
-          if (!token) return reject(new Error("No token"));
-          _chTokenCache = { token, bearer, ts: Date.now() };
-          resolve({ token, bearer });
+          const config = String(j[cfgField] || "");
+          const bearer = String(j[bearerField] || "");
+          if (!config) return reject(new Error("No token"));
+          _extTokenCache = { config, bearer, ts: Date.now() };
+          resolve({ config, bearer });
         } catch (e) { reject(e); }
       });
     });
@@ -9498,36 +9545,35 @@ function fetchChartTokens(): Promise<{ token: string; bearer: string }> {
   });
 }
 
-expressApp.get("/signalk-mareas-ihm/api/nav-token", async (_req: any, res: any) => {
-  try {
-    const t = await fetchChartTokens();
-    res.json(t);
-  } catch (e: any) {
-    res.status(502).json({ error: e?.message || "Token fetch failed" });
-  }
-});
+// Rellena los placeholders {z} {x} {y} {layer} {config} {bearer} de una cadena.
+function _fillTileVars(tpl: string, v: Record<string, string>): string {
+  return tpl.replace(/\{(z|x|y|layer|config|bearer)\}/g, (_m, k) => v[k] ?? "");
+}
 
-// Rev340: helper para fetch upstream UNA tile + cache en RAM. Promise para
-// in-flight coalescing.
+// Rev340: helper para fetch upstream UNA tesela + cache en RAM. Promise para
+// in-flight coalescing. Usa la receta opt-in; sin receta rechaza (→ transparente).
 function _fetchNavtileUpstream(cacheKey: string, z: string, x: string, y: string, layer: string): Promise<{ buf: Buffer; ct: string }> {
   const existing = _navtileInFlight.get(cacheKey);
   if (existing) return existing;
   const p = (async () => {
-    const { token, bearer } = await fetchChartTokens();
-    const tileUrl = `https://tile1.navionics.com/viewer/api/v1/tile/${z}/${x}/${y}?config=${token}&transparent=true&ugc=true&layer=${layer}&du=1&sd=2&sa=false`;
+    const prov = _extTileProvider;
+    if (!prov) throw new Error("No external tile provider configured");
+    const { config, bearer } = await fetchExtToken();
+    const vars = { z, x, y, layer, config, bearer };
+    const tileUrl = _fillTileVars(prov.tileUrl, vars);
+    const headers: Record<string, string> = {};
+    for (const [k, val] of Object.entries(prov.tileHeaders || {})) {
+      headers[k] = _fillTileVars(String(val), vars);
+    }
     return await new Promise<{ buf: Buffer; ct: string }>((resolve, reject) => {
       const req2 = https.get(tileUrl, {
-        agent: navionicsAgent,                  // Rev340: keepAlive
-        headers: {
-          "Authorization": `Bearer ${bearer}`,
-          "Referer": "https://maps.garmin.com/",
-          "Origin": "https://maps.garmin.com",
-        },
+        agent: extTileAgent,                    // Rev340: keepAlive
+        headers,
         timeout: 15_000,
       }, (tileResp) => {
         if (!tileResp.statusCode || tileResp.statusCode >= 400) {
           tileResp.resume();
-          reject(new Error(`Navionics ${tileResp.statusCode}`));
+          reject(new Error(`Upstream ${tileResp.statusCode}`));
           return;
         }
         const ct = String(tileResp.headers["content-type"] || "image/png");
@@ -9536,7 +9582,7 @@ function _fetchNavtileUpstream(cacheKey: string, z: string, x: string, y: string
         tileResp.on("end", () => resolve({ buf: Buffer.concat(chunks), ct }));
         tileResp.on("error", reject);
       });
-      req2.on("timeout", () => req2.destroy(new Error("Navionics timeout")));
+      req2.on("timeout", () => req2.destroy(new Error("Upstream timeout")));
       req2.on("error", reject);
       req2.end();
     });
@@ -9564,6 +9610,15 @@ expressApp.get("/signalk-mareas-ihm/navtiles/:z/:x/:y.png", async (req: any, res
     }
     try { res.status(502).set("Content-Type","image/png").send(TRANSPARENT_PNG); } catch { /* ignore */ }
   };
+
+  // Sin receta de proveedor externo la capa está deshabilitada: transparente
+  // con cache fuerte para que el cliente no insista.
+  if (!_extTileProvider) {
+    res.set("Cache-Control", "public, max-age=3600");
+    res.set("Content-Type", "image/png");
+    res.send(TRANSPARENT_PNG);
+    return;
+  }
 
   const z = req.params.z, x = req.params.x, y = req.params.y;
   // Rev340: sanitiza layer (defensividad, no security crítica — solo se pasa a URL upstream).
