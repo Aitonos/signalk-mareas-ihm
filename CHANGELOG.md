@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.19.2] - 2026-12-07 (Rev945)
+
+### English
+
+**Fixed - the visor got slow on tablets as the day went on (Rev945).** Every update of the anchor-watch state carried the whole track of the last 24 hours (3,100 points and 230 KB after a day's sail), and underway a new track point every 2 m sent it almost once a second to every screen. The page also redrew one line per track segment, over 3,000, at each new point. Now the state carries only the last points of the track (about 6 KB instead of 230 KB); the page asks for the whole track once and adds the new points as they come, and draws consecutive segments of the same colour as one line (about a hundred instead of thousands). Same look.
+
+**Fixed - AISHub and AIS Friends answering "too frequent requests" (Rev945).** Both allow one request a minute; the random spread added to the 65 s interval could bring it down to 52 s. The wait never goes below 61 s now.
+
+### Español
+
+**Arreglado - el visor se volvía lento en las tablets a lo largo del día (Rev945).** Cada actualización del estado del fondeo llevaba la estela entera de las últimas 24 horas (3.100 puntos y 230 KB tras un día de navegación), y navegando, un punto nuevo cada 2 m la enviaba casi una vez por segundo a cada pantalla. Además la página redibujaba un trazo por cada tramo de la estela, más de 3.000, con cada punto nuevo. Ahora el estado lleva solo los últimos puntos (unos 6 KB en vez de 230 KB); la página pide la estela entera una vez y le va añadiendo los nuevos, y dibuja seguidos los tramos del mismo color como un solo trazo (un centenar en vez de miles). Mismo aspecto.
+
+**Arreglado - AISHub y AIS Friends respondiendo «demasiadas peticiones» (Rev945).** Los dos admiten una consulta por minuto; la variación aleatoria que se añadía a los 65 s podía bajarla a 52 s. Ahora la espera nunca baja de 61 s.
+
 ## [2.19.1] - 2026-12-07 (Rev944)
 
 ### English
