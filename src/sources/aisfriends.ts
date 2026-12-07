@@ -94,6 +94,10 @@ export function startAisfriends(opts: AisfriendsOptions): AisfriendsHandle {
     normalMaxMs: intervalMs,
     rateLimitMinMs: 5 * 60_000,
     rateLimitMaxMs: 30 * 60_000,
+    /* Rev945 (sail of 2026-12-07: 79 "Too frequent requests!" in a
+       day): the +-20 % jitter took the wait down to 52 s, under the
+       server's one request a minute. Never below 61 s. */
+    minDelayMs: 61_000,
   });
   let pollTimer: any = null;
   let nextPollAtMs = 0;

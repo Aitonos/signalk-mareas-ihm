@@ -8691,6 +8691,8 @@ function processPollData(s){
     if(Array.isArray(s.trackPoints)){
       trkPts=s.trackPoints.map(function(p){return {ll:[p.lat,p.lng],t:p.t};});
       updateTrackGradient();
+    } else if(Array.isArray(s.trackTail)){
+      _trkMergeTail(s);
     }
     /* Deploy 2.5.1: approach bar — SOG always visible. Depth+chain only when
        SOG<2.5kt (approach mode). Faltan-cell shown prominently when chain
@@ -11884,7 +11886,20 @@ function updateTrackGradient(force){
        .setContent('<div style="font-size:14px;color:#222;line-height:1.4"><b style="color:#000">'+_titleTxt+'</b><br><span style="color:#444">'+whenStr+'</span><br><span style="color:#666">'+ageStr+'</span></div>')
        .openOn(map);
     }
-    /* Segmentos consecutivos con color según edad. */
+    /* Segmentos consecutivos con color según edad.
+       Rev945: consecutive segments of the same colour go in ONE polyline
+       (the colour moves 1 deg of hue every few minutes): ~100 layers for a
+       day's track instead of one per segment (3,000+ rebuilt on every new
+       point - what made the tablet slow). Same look. */
+    var runCol = null, runLl = null;
+    function _trkFlushRun(){
+      if(!runLl || runLl.length < 2) return;
+      var seg = L.polyline(runLl,{
+        pane:'trackPane', color:runCol, weight:5, opacity:0.95
+      }).addTo(map);
+      seg.on('click', function(e){ _openTrkPopup(e.latlng); });
+      window._trkGradLines.push(seg);
+    }
     for(var ii=0; ii<pts.length-1; ii++){
       var pA = pts[ii], pB = pts[ii+1];
       var midT = (typeof pA.t === 'number' && typeof pB.t === 'number')
@@ -11892,12 +11907,13 @@ function updateTrackGradient(force){
                   : (typeof pA.t === 'number' ? pA.t : nowMs);
       var ageH = Math.max(0, (nowMs - midT) / 3600000);
       var col = _trkColorForAgeH(ageH);
-      var seg = L.polyline([pA.ll, pB.ll],{
-        pane:'trackPane', color:col, weight:5, opacity:0.95
-      }).addTo(map);
-      seg.on('click', function(e){ _openTrkPopup(e.latlng); });
-      window._trkGradLines.push(seg);
+      if(col !== runCol){
+        _trkFlushRun();
+        runCol = col; runLl = [pA.ll];
+      }
+      runLl.push(pB.ll);
     }
+    _trkFlushRun();
     /* Checkpoints: círculo en el primer punto de cada hora entera. */
     var lastHourStamp = null;
     for(var jj=0; jj<pts.length; jj++){
@@ -11968,6 +11984,48 @@ function m_trkSetOwnEnabled(en){
   _trkOwnEnabled = !!en;
   try { localStorage.setItem('ihm-trk-own', _trkOwnEnabled ? '1' : '0'); } catch(_){}
   updateTrackGradient(true);
+}
+/* Rev945 (sail of 2026-12-07, "Mareas slow on the tablet"): the state brings
+   only the last points of the track (trackTail) plus its count and first time.
+   The whole track is asked once (and again if a gap shows up: the local count
+   does not match the backend's). */
+var _trkFullLoaded=false, _trkFullInFlight=false, _trkFullAskedMs=0;
+function _trkFetchFull(){
+  if(_trkFullInFlight) return;
+  if(_trkFullLoaded && Date.now()-_trkFullAskedMs<30000) return;
+  _trkFullInFlight=true; _trkFullAskedMs=Date.now();
+  fetch('/signalk-mareas-ihm/api/anchor-watch/track',{credentials:'include',cache:'no-store'})
+    .then(function(r){return r.ok?r.json():null;})
+    .then(function(j){
+      if(j && Array.isArray(j.points)){
+        trkPts=j.points.map(function(p){return {ll:[p.lat,p.lng],t:p.t};});
+        _trkFullLoaded=true;
+        updateTrackGradient(true);
+      }
+    })
+    .catch(function(){})
+    .then(function(){_trkFullInFlight=false;});
+}
+function _trkMergeTail(s){
+  var count=Number(s.trackCount)||0;
+  if(count===0){
+    if(trkPts.length){trkPts=[];updateTrackGradient(true);}
+    _trkFullLoaded=true;
+    return;
+  }
+  if(!_trkFullLoaded){_trkFetchFull();return;}
+  var changed=false;
+  if(typeof s.trackFirstT==='number'){
+    var n0=trkPts.length;
+    trkPts=trkPts.filter(function(p){return typeof p.t!=='number'||p.t>=s.trackFirstT;});
+    if(trkPts.length!==n0) changed=true;
+  }
+  var lastT=trkPts.length?trkPts[trkPts.length-1].t:-Infinity;
+  s.trackTail.forEach(function(p){
+    if(p && typeof p.t==='number' && p.t>lastT){trkPts.push({ll:[p.lat,p.lng],t:p.t});lastT=p.t;changed=true;}
+  });
+  if(trkPts.length!==count){_trkFetchFull();}
+  if(changed) updateTrackGradient();
 }
 /* Rev608: borrar el track del backend (endpoint DELETE ya existe). */
 function m_trkClearOwn(){

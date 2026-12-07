@@ -132,7 +132,7 @@ function isPositionValue(v: unknown): v is PositionValue {
 // timestamp + git hash so we can verify exactly which build is running on the Pi
 // without ambiguity. ("¿Qué versión tengo deployada?" → /api/paths or landing.)
 const PLUGIN_VERSION: string = (esmRequire("../package.json") as { version: string }).version;
-const PLUGIN_REVISION = "Rev944";
+const PLUGIN_REVISION = "Rev945";
 
 // Rev478 (C-17): schemaVersion=2. Introduce bloque `grounding` (FSM Physics/
 // Config/Notification de Rev477) y `gpsAgeMs` (C-12). Frontend cacheado con
@@ -7098,6 +7098,7 @@ let trackPoints: TrackPoint[] = [];
 // con adaptive distance threshold. A 100 puntos/h promedio en navegación
 // activa: 24h × 100 = 2400 puntos cómodos dentro del cap.
 const TRACK_MAX_POINTS = 12000;
+const TRACK_TAIL_POINTS = 20;   // Rev945: points of the track that travel in each state
 const TRACK_TTL_MS = 24 * 60 * 60 * 1000;        // 24 hours
 // Rev553 (feedback Carlos: trkPts=1 constante en visor): bajado threshold de
 // 0.5→0.2 m a baja velocidad. Con GPS muy estable y barco fondeado, el drift
@@ -10148,10 +10149,14 @@ function getAnchorWatchState() {
     // windows / devices stay coherent. localStorage is just a transient cache.
     aisAckedMMSIs: anchorWatch.aisAckedMMSIs ?? [],
     aisFavoriteMMSIs: anchorWatch.aisFavoriteMMSIs ?? [],  // Rev397
-    // Bug 1 + 10 (Deploy 2): track points sourced from backend so all devices
-    // see the same boat history. ~90KB max at 3000 points; broadcast each SSE
-    // tick (~3s) — pi/networks handle it fine, optimise later if needed.
-    trackPoints,
+    // Rev945 (sail of 2026-12-07, "Mareas slow on the tablet"): the whole
+    // track went in every state - 3,110 points, 233 KB, almost once a second
+    // underway (a new point every 2 m pushes the state) to every screen.
+    // Now only its tail; the page asks /anchor-watch/track once, then adds
+    // the tail and checks the count (a gap = it asks the whole track again).
+    trackTail: trackPoints.slice(-TRACK_TAIL_POINTS),
+    trackCount: trackPoints.length,
+    trackFirstT: trackPoints.length ? trackPoints[0].t : null,
     // Bug 13 (Deploy 2): live approach data — depth + recommended chain + risk
     // when SOG < 2.5 kt. Frontend shows a header bar with this info during the
     // aproche al fondeo (boat creeping in to drop anchor).
