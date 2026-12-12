@@ -142,7 +142,7 @@ export class BoatPin {
   private layer = false;
   private fails = 0;
   private lockedUntil = 0;
-  private cache: { mtimeMs: number; size: number; pins: SecurityPin[] } | null = null;
+  private cache: { ino: number; mtimeMs: number; size: number; pins: SecurityPin[] } | null = null;
 
   constructor(private o: BoatPinOptions) {}
 
@@ -169,12 +169,15 @@ export class BoatPin {
     let raw: any = null;
     try {
       const st = fs.statSync(this.o.pinsFile);
-      if (this.cache && this.cache.mtimeMs === st.mtimeMs && this.cache.size === st.size) {
+      // Rev898: the inode too. Every save writes a new file and renames it
+      // over the list, so a change made by the other plugin within the same
+      // clock tick, at the same size (a changed PIN), still reads anew.
+      if (this.cache && this.cache.ino === st.ino && this.cache.mtimeMs === st.mtimeMs && this.cache.size === st.size) {
         return this.cache.pins.map((p) => ({ ...p, permissions: p.permissions ? { ...p.permissions } : undefined }));
       }
       raw = JSON.parse(fs.readFileSync(this.o.pinsFile, "utf8"));
       const pins = this.normalise(Array.isArray(raw?.pins) ? raw.pins : []);
-      this.cache = { mtimeMs: st.mtimeMs, size: st.size, pins };
+      this.cache = { ino: st.ino, mtimeMs: st.mtimeMs, size: st.size, pins };
       return pins.map((p) => ({ ...p, permissions: p.permissions ? { ...p.permissions } : undefined }));
     } catch {
       return [];
