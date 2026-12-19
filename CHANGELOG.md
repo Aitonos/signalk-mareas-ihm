@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.19.3] - 2026-12-19 (Rev946)
+
+### English
+
+**Fixed - a PIN changed in PyPilot New-UI could go unnoticed for a moment (Rev946).** Both plugins share the boat's PIN list. AnchorWatch Pro kept it in memory and read the file again only when its time or size changed. A changed PIN keeps the same size, so a change saved within the same clock tick as the last read could leave a guest's session open with the old PIN. The list is now read again whenever the file is saved anew. `boat-pin.ts` is identical in both plugins again (PyPilot New-UI Rev898).
+
+### Español
+
+**Arreglado - un PIN cambiado en PyPilot New-UI podía pasar desapercibido un momento (Rev946).** Los dos plugins comparten la lista de PIN del barco. AnchorWatch Pro la guardaba en memoria y solo volvía a leer el archivo si cambiaba su hora o su tamaño. Un PIN cambiado ocupa lo mismo, así que un cambio guardado en el mismo instante del reloj que la última lectura podía dejar abierta la sesión de un invitado con el PIN viejo. Ahora la lista se vuelve a leer cada vez que el archivo se guarda de nuevo. `boat-pin.ts` vuelve a ser idéntico en los dos plugins (PyPilot New-UI Rev898).
+
 ## [2.19.2] - 2026-12-07 (Rev945)
 
 ### English
