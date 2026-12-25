@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased] (Rev949-Rev954)
+## [Unreleased] (Rev949-Rev956)
 
 ### English
 
@@ -18,6 +18,8 @@
 - **Changed - lighter chart drawing when zoomed past a chart's detail (Rev954).** Local and Signal K charts are enlarged from their most detailed level by the map itself instead of being cut into dozens of stretched pieces per screen; no tiles are requested halfway through a zoom.
 - **Changed - following your boat moves the map less (Rev954).** The map recentres only when the boat drifts more than 20 px from the centre, so GPS jitter at anchor no longer redraws it every second.
 - **Changed - on the Raspberry Pi, tiles appear without fading and looping animations really stop (Rev954).**
+- **Changed - other boats' anchor rings are kept and moved instead of redrawn every 6 s (Rev955).**
+- **Fixed - other boats' anchor rings flickered while you were not anchored (Rev956).** Every position update cleared them along with your own anchor drawing; now only the alarm rings left from your last anchoring are cleared.
 
 ### Español
 
@@ -35,6 +37,8 @@
 - **Cambiado - las cartas se dibujan con menos trabajo al pasar de su detalle (Rev954).** Las cartas locales y las de Signal K las amplía el propio mapa desde su nivel más detallado, en vez de recortarlas en decenas de trozos estirados por pantalla; tampoco se piden teselas a mitad de un zoom.
 - **Cambiado - seguir al barco mueve menos el mapa (Rev954).** Solo se recentra si el barco se aparta más de 20 px del centro, así que el baile del GPS fondeado ya no lo redibuja cada segundo.
 - **Cambiado - en la Raspberry Pi las teselas aparecen sin fundido y las animaciones en bucle se paran de verdad (Rev954).**
+- **Cambiado - los aros de fondeo de otros barcos se conservan y se mueven en vez de redibujarse cada 6 s (Rev955).**
+- **Arreglado - los aros de fondeo de otros barcos parpadeaban mientras no estabas fondeado (Rev956).** Cada dato de posición los borraba junto con el dibujo de tu propio fondeo; ahora solo se borran los aros de alarma que queden de tu último fondeo.
 
 ## [2.19.3] - 2026-12-19 (Rev946)
 

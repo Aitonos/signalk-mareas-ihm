@@ -8659,7 +8659,13 @@ function processPollData(s){
       if(swingLblMk){try{map.removeLayer(swingLblMk);}catch(e){}}
       if(alarmLblMk){try{map.removeLayer(alarmLblMk);}catch(e){}}
       swingLblMk=null;alarmLblMk=null;
-      if(_aisBorneoRings)_aisBorneoRings.clearLayers();
+      /* Rev955: esta rama corre con CADA dato de estado mientras no estás
+         fondeado. Desde Rev772 la capa lleva también los fondeos de los
+         demás barcos (toggle «Fondeos»), y vaciarla aquí los hacía
+         aparecer y desaparecer en puerto. Solo se vacía si queda algún aro
+         de alarma (rojo/ACK) de cuando estabas fondeado; el resto lo
+         repinta checkAisBorneoAlarm en el siguiente ciclo AIS. */
+      if(_aisBorneoRings && _aisRingAnyInB())_aisBorneoRings.clearLayers();
       if(predictiveC&&map.hasLayer(predictiveC))map.removeLayer(predictiveC);if(predictiveLblMk&&map.hasLayer(predictiveLblMk))map.removeLayer(predictiveLblMk);_predictiveSwing=null;
       /* NOTE: do NOT clear _aisHighlight here — the user's selection is independent of anchor state.
          loadAIS() handles highlight lifecycle (reposition / disappeared / re-appeared), and closePopup clears on dismiss. */
@@ -12992,6 +12998,73 @@ function estimateAnchor(t){
      "track". Sin ella, el aro gris "sin estimar". */
   return null;
 }
+/* Rev955 (medición 25-12): los aros de fondeo de otros barcos se borraban
+   y se dibujaban de nuevo cada 6 s (~100 trazos por ciclo). Ahora cada
+   barco conserva su aro: si cambia el fondeo o el barco se mueve, se mueve;
+   si cambia el radio, se ajusta; si cambia el color, el grosor o el trazo,
+   se rehace solo ese;
+   si el barco deja de tener aro, se quita. Al tocarlo se abre la ventana
+   con los datos más recientes del barco. Si otro código vacía la capa
+   (_aisBorneoRings.clearLayers), el aro se vuelve a crear. */
+var _aisRingById={}, _aisRingSeen=null;
+function _aisRingsBegin(){ _aisRingSeen={}; }
+function _aisRingsEnd(){
+  if(!_aisRingSeen) return;
+  for(var k in _aisRingById){
+    if(!_aisRingSeen[k]){
+      var e=_aisRingById[k];
+      try{ e.layers.forEach(function(l){ _aisBorneoRings.removeLayer(l); }); }catch(_){}
+      delete _aisRingById[k];
+    }
+  }
+  _aisRingSeen=null;
+}
+function _aisRingGet(id,key){
+  if(_aisRingSeen) _aisRingSeen[id]=1;
+  var e=_aisRingById[id];
+  if(e && e.key===key && e.layers.length && _aisBorneoRings.hasLayer(e.layers[0])) return e;
+  if(e){ try{ e.layers.forEach(function(l){ _aisBorneoRings.removeLayer(l); }); }catch(_){} }
+  return null;
+}
+function _aisRingMove(layers,lat,lng){
+  layers.forEach(function(l){ var ll=l.getLatLng(); if(ll.lat!==lat||ll.lng!==lng) l.setLatLng([lat,lng]); });
+}
+function _aisRingAnyInB(){ for(var k in _aisRingById){ if(_aisRingById[k].inB) return true; } return false; }
+function _aisRingUid(id){ if(_aisRingSeen){ while(_aisRingSeen[id]) id+='#'; } return id; }
+function _aisRingPutUnest(id,t){
+  if(!_aisBorneoRings||!id) return;
+  id=_aisRingUid(id);
+  var e=_aisRingGet(id,'u');
+  if(e){
+    var len=(typeof t.length==='number'&&t.length>0)?t.length:12, r=Math.max(20,len*2);
+    _aisRingMove(e.layers,t.lat,t.lng);
+    if(e.layers[0].getRadius()!==r) e.layers[0].setRadius(r);
+    return;
+  }
+  var key='u';
+  var c=_aisUnestimatedRing(t);
+  _aisBorneoRings.addLayer(c);
+  _aisRingById[id]={key:key,layers:[c]};
+}
+function _aisRingPutEst(id,t,inB,est,col,weight,dash){
+  if(!_aisBorneoRings||!id) return;
+  id=_aisRingUid(id);
+  var key='e|'+col+'|'+weight+'|'+(dash||'');
+  var e=_aisRingGet(id,key);
+  if(e){
+    e.t=t; e.inB=inB;
+    _aisRingMove(e.layers,est.lat,est.lng);
+    if(e.layers[0].getRadius()!==est.radius) e.layers[0].setRadius(est.radius);
+    return;
+  }
+  e={key:key,layers:[],t:t,inB:inB};
+  var open=function(ev){ try{ L.DomEvent.stopPropagation(ev); }catch(_){} showAisPopup(e.t,e.inB); };
+  var c=L.circle([est.lat,est.lng],{radius:est.radius,color:col,fillColor:col,fillOpacity:0.05,weight:weight,dashArray:dash}).on('click',open);
+  var m=L.circleMarker([est.lat,est.lng],{radius:4,color:col,fillColor:col,fillOpacity:0.9,weight:0}).on('click',open);
+  _aisBorneoRings.addLayer(c); _aisBorneoRings.addLayer(m);
+  e.layers=[c,m];
+  _aisRingById[id]=e;
+}
 /* Rev906: aro de reserva cuando aún no hay estimación (pocos puntos):
    gris, fino, sin ⚓ y rotulado, para que no pase por una estimación. */
 function _aisUnestimatedRing(t){
@@ -13139,9 +13212,9 @@ closePopup=function(id){
 };
 function checkAisBorneoAlarm(targets){
   var panel=document.getElementById('ais-alarm-panel'),list=document.getElementById('ais-alarm-list');
-  if(_aisBorneoRings)_aisBorneoRings.clearLayers();
+  _aisRingsBegin();
   var refPos=aPos||(bPos?{lat:bPos.lat,lng:bPos.lng}:null);
-  if(!refPos||!targets||!targets.length){panel.classList.remove('open');var aisEl=document.getElementById('v-ais-status');if(aisEl){aisEl.textContent=T('sin_targets');aisEl.className='pv';}return;}
+  if(!refPos||!targets||!targets.length){_aisRingsEnd();panel.classList.remove('open');var aisEl=document.getElementById('v-ais-status');if(aisEl){aisEl.textContent=T('sin_targets');aisEl.className='pv';}return;}
   var sr=swMax||30,baseAlR=sr+aExtra,alerts=[],borneoUnacked=[],borneoAll=0,ackedCount=0;
   /* Rev395: usar radio configurable (default 5km, antes hardcoded 1km). */
   var _radiusEvalM=_aisRadiusKm*1000;
@@ -13191,7 +13264,7 @@ function checkAisBorneoAlarm(targets){
           /* Rev906: sin estimación, aro gris "sin estimar" (Rev779 pintaba
              un aro naranja inventado que parecía una estimación). */
           if(!est){
-            _aisBorneoRings.addLayer(_aisUnestimatedRing(t));
+            _aisRingPutUnest(cleanMmsi||String(t.mmsi||''),t);
           }
           if(est){
             var _ringCol, _ringWeight, _dash;
@@ -13207,19 +13280,13 @@ function checkAisBorneoAlarm(targets){
             if(est.source && est.source!=='track') _dash=null;
             /* Rev917: tocar el aro o el ancla abre la ventana del barco
                (con "Ver recorrido"). */
-            var _openT=(function(tt,ib){ return function(ev){ try{ L.DomEvent.stopPropagation(ev); }catch(_){} showAisPopup(tt,ib); }; })(t,inB);
-            _aisBorneoRings.addLayer(L.circle([est.lat,est.lng],{
-              radius:est.radius,color:_ringCol,fillColor:_ringCol,
-              fillOpacity:0.05,weight:_ringWeight,dashArray:_dash,
-            }).on('click',_openT));
-            _aisBorneoRings.addLayer(L.circleMarker([est.lat,est.lng],{
-              radius:4,color:_ringCol,fillColor:_ringCol,fillOpacity:0.9,weight:0,
-            }).on('click',_openT));
+            _aisRingPutEst(cleanMmsi||String(t.mmsi||''),t,inB,est,_ringCol,_ringWeight,_dash);
           }
         }
       }
     }
   });
+  _aisRingsEnd();
   /* Rev398: sort segun _aisSortBy (dist | name | fav | mmsi | type). */
   borneoUnacked.sort(function(a,b){return a.dist-b.dist;});
   alerts.sort(function(a,b){
