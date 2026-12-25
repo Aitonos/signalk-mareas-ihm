@@ -133,7 +133,7 @@ function isPositionValue(v: unknown): v is PositionValue {
 // timestamp + git hash so we can verify exactly which build is running on the Pi
 // without ambiguity. ("¿Qué versión tengo deployada?" → /api/paths or landing.)
 const PLUGIN_VERSION: string = (esmRequire("../package.json") as { version: string }).version;
-const PLUGIN_REVISION = "Rev957";
+const PLUGIN_REVISION = "Rev959";
 
 // Rev478 (C-17): schemaVersion=2. Introduce bloque `grounding` (FSM Physics/
 // Config/Notification de Rev477) y `gpsAgeMs` (C-12). Frontend cacheado con
@@ -15088,6 +15088,18 @@ expressApp.post("/signalk-mareas-ihm/api/audio/test", requireControlAccess, asyn
 
 // AIS targets within range
 // Rev926: the wind + tide anchor estimates (diagnostic, for validation).
+// Rev959 (Carlos): the map used to open on Vigo every time, so anyone
+// abroad (or at home without a GPS fix) saw the wrong coast. The visor
+// loads this tiny script before drawing the map and opens on the boat's
+// last known position (live fix, else the one saved on disk); Vigo only on
+// a fresh install that has never had a fix.
+expressApp.get("/signalk-mareas-ihm/api/boot-position.js", (_req: any, res: any) => {
+  let p: { lat: number; lng: number; source: string } = { lat: 42.24, lng: -8.72, source: "fallback" };
+  try { p = _bestEffortPosition(); } catch { /* keep fallback */ }
+  res.set("Content-Type", "application/javascript; charset=utf-8");
+  res.set("Cache-Control", "no-store");
+  res.send(`window.__IHM_BOOT_POS=${JSON.stringify({ lat: p.lat, lng: p.lng, source: p.source })};`);
+});
 expressApp.get("/signalk-mareas-ihm/api/anchor-watch/ais/wind-tide", (_req: any, res: any) => {
   res.json({ enabled: _windTideEnabled, estimates: Object.fromEntries(_windTide) });
 });

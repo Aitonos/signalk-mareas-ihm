@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased] (Rev949-Rev957)
+## [Unreleased] (Rev949-Rev959)
 
 ### English
 
@@ -22,6 +22,8 @@
 - **Fixed - other boats' anchor rings flickered while you were not anchored (Rev956).** Every position update cleared them along with your own anchor drawing; now only the alarm rings left from your last anchoring are cleared.
 - **Changed - your own track is kept on the map and only touched where it changes (Rev957).** Before, every new point and every 30 s removed and redrew all its pieces and hour dots, and the line to the boat was redrawn on every position update.
 - **Fixed - turning off "My track" left the short line from the last point to the boat on the map (Rev957).**
+- **Changed - the wind and wave labels on the map are only redrawn when their text or place changes (Rev958).**
+- **Fixed - the map always opened on Vigo (Rev959).** It now opens on your boat's last known position, even with no GPS fix; Vigo only on a fresh install that has never had one. The weather and Windy views use the same position when there is no live fix.
 
 ### Español
 
@@ -43,6 +45,8 @@
 - **Arreglado - los aros de fondeo de otros barcos parpadeaban mientras no estabas fondeado (Rev956).** Cada dato de posición los borraba junto con el dibujo de tu propio fondeo; ahora solo se borran los aros de alarma que queden de tu último fondeo.
 - **Cambiado - tu propia estela se conserva en el mapa y solo se toca donde cambia (Rev957).** Antes, cada punto nuevo y cada 30 s se quitaban y redibujaban todos sus tramos y círculos de hora, y la línea hasta el barco se redibujaba con cada dato de posición.
 - **Arreglado - al apagar «Mi track» se quedaba en el mapa la línea corta del último punto al barco (Rev957).**
+- **Cambiado - los rótulos de viento y olas del mapa solo se redibujan si cambia su texto o su sitio (Rev958).**
+- **Arreglado - el mapa se abría siempre en Vigo (Rev959).** Ahora se abre en la última posición conocida de tu barco, aunque no haya GPS; Vigo solo en una instalación nueva que nunca ha tenido posición. La meteo y Windy usan esa misma posición cuando no hay dato en vivo.
 
 ## [2.19.3] - 2026-12-19 (Rev946)
 

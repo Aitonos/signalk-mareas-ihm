@@ -28,6 +28,8 @@ window.addEventListener('pageshow', function(e){
 <!-- Rev901 (auditoría Gemini #10): Leaflet del propio plugin, no de unpkg: sin internet en una cala no había mapa. -->
 <link rel="stylesheet" href="/signalk-mareas-ihm/vendor/leaflet/leaflet.css"/>
 <script src="/signalk-mareas-ihm/vendor/leaflet/leaflet.js"></script>
+<!-- Rev959: last known boat position, so the map opens there and not on Vigo. -->
+<script src="/signalk-mareas-ihm/api/boot-position.js"></script>
 <style>
 :root{--bg:rgba(10,30,50,0.94);--brd:rgba(0,200,100,0.3);--grn:#66ffaa;--org:#ffb23f;--red:#f44336;--blue:#2196F3}
 /* Rev505 (consolidacion LLM GPT+Gemini): single source of truth para todos
@@ -3739,6 +3741,15 @@ body.mobile-ui #shelter-hours .sh-hr{flex:0 0 60px!important}
 <div id="trk-pop"><h4 data-i18n="tracks_plugin">📡 Tracks Plugin</h4><p>Para ver histórico de rutas, instala <b>@signalk/tracks-plugin</b> desde el App Store de Signal K.</p><button class="popup-close" onclick="document.getElementById('trk-pop').style.display='none'">Entendido</button><label style="font-size:12px;opacity:.7"><input type="checkbox" onchange="dismissTrkTip(this.checked)"> No mostrar</label></div>
 <script>
 var B='/signalk-mareas-ihm',A=B+'/api',POLL=3000;
+/* Rev959 (Carlos): sitio donde se abre el mapa y respaldo cuando aún no hay
+   posición: la última conocida del barco que da el backend
+   (api/boot-position.js, cargado antes que este script). Vigo solo si el
+   plugin no ha tenido nunca un fix. */
+function _ihmBootLatLng(){
+  var p=window.__IHM_BOOT_POS;
+  if(p && typeof p.lat==='number' && typeof p.lng==='number' && isFinite(p.lat) && isFinite(p.lng)) return [p.lat,p.lng];
+  return [42.24,-8.72];
+}
 /* Rev885 perf: dos helpers para tablets debiles.
    _ihmWhenVisible(fn) — devuelve un callback que se salta cuando la pestana
    esta oculta (document.hidden). Envuelve callbacks de setInterval que solo
@@ -7129,7 +7140,7 @@ function init(){
      línea de fecha; salvavidas para los que sí (Pacífico). */
   map=L.map('map',{zoomControl:true,attributionControl:true,minZoom:12,maxZoom:22,zoomSnap:1,zoomDelta:1,wheelPxPerZoomLevel:120,worldCopyJump:true,
     /* Rev954: en la Raspberry las teselas aparecen sin fundido (cada fundido son fotogramas extra). */
-    fadeAnimation:!document.body.classList.contains('m-pi-browser')}).setView([42.24,-8.72],16);
+    fadeAnimation:!document.body.classList.contains('m-pi-browser')}).setView(_ihmBootLatLng(),16);
   /* Rev737: los navegadores de algunas consolas de plotter (MFD)
      reportan wheel deltas con el signo invertido → hacer
      scroll para acercarte AJEE el mapa. Detectar por user-agent e
@@ -11780,9 +11791,7 @@ function _wxMapMarkerUpdate(){
     var wDirTxt=_wxC16?_wxC16(_wDeg):'';
     var wLabel=((typeof T==='function')?T('m_viento','Viento'):'Viento')+' '+(wDirTxt?wDirTxt+' ':'')+unitFmt.speed(_wKt/1.94384,0);
     var html=_wxMarkerHtml('#ffeb3b',wLabel,_wDeg,'wind',_labOffW);
-    var icon=L.divIcon({html:html,iconSize:[1,1],iconAnchor:[0,0],className:'wx-map-marker'});
-    if(_wxMapMarkers.wind){_wxMapMarkers.wind.setIcon(icon);_wxMapMarkers.wind.setLatLng(wEdge);_wxMapMarkers.wind.setZIndexOffset(300);if(!map.hasLayer(_wxMapMarkers.wind))_wxMapMarkers.wind.addTo(map);}
-    else{_wxMapMarkers.wind=L.marker(wEdge,{icon:icon,interactive:false,keyboard:false,zIndexOffset:300}).addTo(map);}
+    _wxPutMarker('wind',wEdge,html,300);
   }
   /* WAVE — solo si altura significativa. zIndexOffset 200 (debajo del viento).
      Rev777 (fix issue #27 reportado por @ABS0lute-1 "wave direction on
@@ -11827,12 +11836,29 @@ function _wxMapMarkerUpdate(){
       oLabel=_tw('m_olas','Olas')+' '+(oDirTxt?oDirTxt+' ':'')+unitFmt.depth(h.waveHeightM,1)+(h.wavePeriodSec>0?' · '+Math.round(h.wavePeriodSec)+' s':'');
     }
     var oHtml=_wxMarkerHtml('#4dd0ff',oLabel,_vDirEff,'wave',_labOffV);
-    var oIcon=L.divIcon({html:oHtml,iconSize:[1,1],iconAnchor:[0,0],className:'wx-map-marker'});
-    if(_wxMapMarkers.wave){_wxMapMarkers.wave.setIcon(oIcon);_wxMapMarkers.wave.setLatLng(oEdge);_wxMapMarkers.wave.setZIndexOffset(200);if(!map.hasLayer(_wxMapMarkers.wave))_wxMapMarkers.wave.addTo(map);}
-    else{_wxMapMarkers.wave=L.marker(oEdge,{icon:oIcon,interactive:false,keyboard:false,zIndexOffset:200}).addTo(map);}
+    _wxPutMarker('wave',oEdge,oHtml,200);
   }else if(_wxMapMarkers.wave){
     if(map.hasLayer(_wxMapMarkers.wave))map.removeLayer(_wxMapMarkers.wave);
     _wxMapMarkers.wave=null;
+  }
+}
+/* Rev958 (medición 25-12): los rótulos de viento y olas se rehacían
+   (setIcon) unas 30 veces cada 40 s cada uno, casi siempre con el mismo
+   texto: se llama desde el refresco del refugio, del viento y del oleaje,
+   y a veces dos veces seguidas. Ahora solo se cambia el icono si cambia
+   su contenido, y solo se mueve si cambia su sitio. */
+function _wxPutMarker(key,latlng,html,z){
+  var mk=_wxMapMarkers[key];
+  if(mk){
+    if(mk._wxHtml!==html){ mk.setIcon(L.divIcon({html:html,iconSize:[1,1],iconAnchor:[0,0],className:'wx-map-marker'})); mk._wxHtml=html; }
+    var ll=L.latLng(latlng), cur=mk.getLatLng();
+    if(!cur || cur.lat!==ll.lat || cur.lng!==ll.lng) mk.setLatLng(ll);
+    if(mk.options.zIndexOffset!==z) mk.setZIndexOffset(z);
+    if(!map.hasLayer(mk)) mk.addTo(map);
+  } else {
+    mk=L.marker(latlng,{icon:L.divIcon({html:html,iconSize:[1,1],iconAnchor:[0,0],className:'wx-map-marker'}),interactive:false,keyboard:false,zIndexOffset:z}).addTo(map);
+    mk._wxHtml=html;
+    _wxMapMarkers[key]=mk;
   }
 }
 /* Re-render del marcador en cada fetch shelter */
@@ -14471,7 +14497,7 @@ function toggleWindy(overlay){
     var titleEl = document.querySelector('#windy-pop h4');
     if (titleEl) titleEl.textContent = (_lang==='en') ? t.en : t.es;
   } catch(_){}
-  var lat=bPos?bPos.lat:42.24,lng=bPos?bPos.lng:-8.72;
+  var _bl=_ihmBootLatLng(); var lat=bPos?bPos.lat:_bl[0],lng=bPos?bPos.lng:_bl[1];
   var z=map?map.getZoom():14;
   var src='https://embed.windy.com/embed.html?type=map&location=coordinates&metricRain=mm&metricTemp=°C&metricWind=kt&zoom='+Math.min(z,15)+'&overlay='+encodeURIComponent(overlay)+'&product=ecmwf&level=surface&lat='+lat.toFixed(4)+'&lon='+lng.toFixed(4)+'&detailLat='+lat.toFixed(4)+'&detailLon='+lng.toFixed(4)+'&marker=true&pressure=true&calendar=now&lang='+(_lang==='en'?'en':'es');
   document.getElementById('windy-frame').src=src;
@@ -14980,7 +15006,7 @@ function _meteoModelCovers(model, lat, lng){
 }
 
 function fetchMeteo(){
-  var lat=bPos?bPos.lat:42.24,lng=bPos?bPos.lng:-8.72;
+  var _bl=_ihmBootLatLng(); var lat=bPos?bPos.lat:_bl[0],lng=bPos?bPos.lng:_bl[1];
   var model=document.getElementById('meteo-model').value;
   /* Rev330: si el modelo regional no cubre la posición actual, reset a
      'best_match' y aviso visible. Sin esto el usuario recibía datos
