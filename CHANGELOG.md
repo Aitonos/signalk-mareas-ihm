@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased] (Rev949-Rev953)
+## [Unreleased] (Rev949-Rev954)
 
 ### English
 
@@ -15,6 +15,9 @@
 - **Fixed - the map no longer keeps the processor busy while idle (Rev953).** The glow on the edge buttons restyled the whole page on every frame; it now animates on its own layer, and stays still on the Raspberry Pi.
 - **Changed - lighter AIS icons (Rev953).** Same drawings and colours per vessel type, in flat colours without blur, drawn once and shared, so 130 boats are about 130 page elements instead of 12,000.
 - **Changed - AIS boats are updated in place (Rev953).** Every 6 s each boat moves or turns instead of all icons being rebuilt, and the AIS list is only refreshed while it is open.
+- **Changed - lighter chart drawing when zoomed past a chart's detail (Rev954).** Local and Signal K charts are enlarged from their most detailed level by the map itself instead of being cut into dozens of stretched pieces per screen; no tiles are requested halfway through a zoom.
+- **Changed - following your boat moves the map less (Rev954).** The map recentres only when the boat drifts more than 20 px from the centre, so GPS jitter at anchor no longer redraws it every second.
+- **Changed - on the Raspberry Pi, tiles appear without fading and looping animations really stop (Rev954).**
 
 ### Español
 
@@ -29,6 +32,9 @@
 - **Arreglado - el mapa ya no tiene el procesador ocupado en reposo (Rev953).** El brillo de los botones del borde recalculaba toda la página en cada fotograma; ahora se anima en su propia capa, y en la Raspberry Pi queda fijo.
 - **Cambiado - iconos AIS más ligeros (Rev953).** Los mismos dibujos y colores por tipo de buque, en colores planos y sin desenfoque, preparados una vez y compartidos: 130 barcos son unos 130 elementos de la página en vez de 12 000.
 - **Cambiado - los barcos AIS se actualizan sin rehacerse (Rev953).** Cada 6 s cada barco se mueve o gira en vez de rehacer todos los iconos, y la lista AIS solo se refresca con el panel abierto.
+- **Cambiado - las cartas se dibujan con menos trabajo al pasar de su detalle (Rev954).** Las cartas locales y las de Signal K las amplía el propio mapa desde su nivel más detallado, en vez de recortarlas en decenas de trozos estirados por pantalla; tampoco se piden teselas a mitad de un zoom.
+- **Cambiado - seguir al barco mueve menos el mapa (Rev954).** Solo se recentra si el barco se aparta más de 20 px del centro, así que el baile del GPS fondeado ya no lo redibuja cada segundo.
+- **Cambiado - en la Raspberry Pi las teselas aparecen sin fundido y las animaciones en bucle se paran de verdad (Rev954).**
 
 ## [2.19.3] - 2026-12-19 (Rev946)
 
