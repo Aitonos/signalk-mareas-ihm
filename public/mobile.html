@@ -11848,6 +11848,16 @@ _shelterRenderBar=function(){_wxOrigRender.apply(this,arguments);_wxMapMarkerUpd
      - On track-clear (length<2), tear down everything cleanly. */
 var _trkLastRenderedLen=0;
 var _trkLastFullRebuildMs=0;
+/* Rev957: capas reutilizadas de la estela (ver updateTrackGradient). */
+var _trkRunLayers=[], _trkDotLayers=[], _trkPtsShown=[];
+function _trkClearLayers(){
+  _trkRunLayers.concat(_trkDotLayers).forEach(function(l){ if(map.hasLayer(l)) map.removeLayer(l); });
+  if(window._trkGradLines){ window._trkGradLines.forEach(function(l){ if(map.hasLayer(l)) map.removeLayer(l); }); }
+  _trkRunLayers=[]; _trkDotLayers=[]; window._trkGradLines=[];
+  _trkLastRenderedLen=0; _trkLastFullRebuildMs=0;
+  /* Rev957: el puente al barco también (antes se quedaba al apagar «Mis tracks»). */
+  try{ _trkRemoveBridge(); }catch(_){}
+}
 /* Rev608 (Bloque C, feedback Carlos): configuración de tracks propios.
    - _trkOwnEnabled: mostrar/ocultar tracks propios.
    - _trkLimitHours: descartar puntos más viejos que N horas.
@@ -11878,9 +11888,7 @@ function updateTrackGradient(force){
   } catch(_){}
   /* Rev608: si el usuario desactivó "Mis tracks", limpiar y salir. */
   if(!_trkOwnEnabled){
-    if(window._trkGradLines){window._trkGradLines.forEach(function(l){if(map.hasLayer(l))map.removeLayer(l);});}
-    window._trkGradLines=[];
-    _trkLastRenderedLen=0; _trkLastFullRebuildMs=0;
+    _trkClearLayers();
     return;
   }
   /* Rev608: filtrar puntos por antigüedad según _trkLimitHours. */
@@ -11889,10 +11897,7 @@ function updateTrackGradient(force){
   var freshCutoffMs = nowMs - _TRK_FRESH_HOURS * 3600000;
   var pts = trkPts.filter(function(p){ return (typeof p.t !== 'number') || p.t >= cutoffMs; });
   if(pts.length<2){
-    if(window._trkGradLines){window._trkGradLines.forEach(function(l){if(map.hasLayer(l))map.removeLayer(l);});}
-    window._trkGradLines=[];
-    _trkLastRenderedLen=0;
-    _trkLastFullRebuildMs=0;
+    _trkClearLayers();
     return;
   }
   /* Rev616 (feedback Carlos: "me gustaba más que el track sea lo que va
@@ -11913,59 +11918,17 @@ function updateTrackGradient(force){
   }
   var fullRebuildDue=force || pts.length !== _trkLastRenderedLen || (nowMs-_trkLastFullRebuildMs>30000);
   if(fullRebuildDue){
-    if(window._trkGradLines){window._trkGradLines.forEach(function(l){if(map.hasLayer(l))map.removeLayer(l);});}
-    window._trkGradLines=[];
-    /* Handler común de click: encuentra el punto más cercano de pts y abre popup. */
-    function _openTrkPopup(latlng){
-      var best=-1, bestD=Infinity;
-      for(var kk=0; kk<pts.length; kk++){
-        var dLat = latlng.lat - pts[kk].ll[0];
-        var dLng = latlng.lng - pts[kk].ll[1];
-        var d = dLat*dLat + dLng*dLng;
-        if(d<bestD){ bestD=d; best=kk; }
-      }
-      if(best<0) return;
-      var p = pts[best];
-      var when = (typeof p.t === 'number') ? new Date(p.t) : null;
-      var ageMinutes = when ? Math.round((Date.now()-p.t)/60000) : null;
-      /* Rev628: toLocaleString respeta el idioma UI (es-ES / en-GB) para
-         que el formato de fecha del popup coincida con el idioma escogido. */
-      var _dtLoc = (_lang==='en') ? 'en-GB' : 'es-ES';
-      var whenStr = when ? when.toLocaleString(_dtLoc) : '?';
-      var ageStr = '';
-      if(ageMinutes!=null){
-        if(_lang==='en'){
-          if(ageMinutes<1) ageStr = 'just now';
-          else if(ageMinutes<60) ageStr = ageMinutes+' min ago';
-          else if(ageMinutes<1440) ageStr = Math.round(ageMinutes/60)+' h ago';
-          else ageStr = Math.round(ageMinutes/1440)+' d ago';
-        } else {
-          if(ageMinutes<1) ageStr = 'ahora mismo';
-          else if(ageMinutes<60) ageStr = 'hace '+ageMinutes+' min';
-          else if(ageMinutes<1440) ageStr = 'hace '+Math.round(ageMinutes/60)+' h';
-          else ageStr = 'hace '+Math.round(ageMinutes/1440)+' d';
-        }
-      }
-      var _titleTxt = (_lang==='en') ? '📍 Track point' : '📍 Punto del track';
-      L.popup({className:'trk-pt-popup',closeButton:true,autoClose:true})
-       .setLatLng([p.ll[0],p.ll[1]])
-       .setContent('<div style="font-size:14px;color:#222;line-height:1.4"><b style="color:#000">'+_titleTxt+'</b><br><span style="color:#444">'+whenStr+'</span><br><span style="color:#666">'+ageStr+'</span></div>')
-       .openOn(map);
-    }
+    _trkPtsShown=pts;
     /* Segmentos consecutivos con color según edad.
        Rev945: consecutive segments of the same colour go in ONE polyline
        (the colour moves 1 deg of hue every few minutes): ~100 layers for a
-       day's track instead of one per segment (3,000+ rebuilt on every new
-       point - what made the tablet slow). Same look. */
-    var runCol = null, runLl = null;
-    function _trkFlushRun(){
-      if(!runLl || runLl.length < 2) return;
-      var seg = L.polyline(runLl,{
-        pane:'trackPane', color:runCol, weight:5, opacity:0.95
-      }).addTo(map);
-      seg.on('click', function(e){ _openTrkPopup(e.latlng); });
-      window._trkGradLines.push(seg);
-    }
+       day's track instead of one per segment. Same look.
+       Rev957 (medición 25-12): antes, con cada punto nuevo y cada 30 s,
+       se quitaban del mapa TODOS los tramos y círculos y se creaban de
+       nuevo. Ahora se reutilizan: un tramo que no ha cambiado se deja
+       tal cual; si cambia de color se le cambia el color; si cambian sus
+       puntos, los puntos. Solo se crean o quitan los que sobran o faltan. */
+    var runs=[], runCol=null, runLl=null;
     for(var ii=0; ii<pts.length-1; ii++){
       var pA = pts[ii], pB = pts[ii+1];
       var midT = (typeof pA.t === 'number' && typeof pB.t === 'number')
@@ -11974,51 +11937,115 @@ function updateTrackGradient(force){
       var ageH = Math.max(0, (nowMs - midT) / 3600000);
       var col = _trkColorForAgeH(ageH);
       if(col !== runCol){
-        _trkFlushRun();
+        if(runLl && runLl.length>=2) runs.push({col:runCol, ll:runLl});
         runCol = col; runLl = [pA.ll];
       }
       runLl.push(pB.ll);
     }
-    _trkFlushRun();
+    if(runLl && runLl.length>=2) runs.push({col:runCol, ll:runLl});
     /* Checkpoints: círculo en el primer punto de cada hora entera. */
-    var lastHourStamp = null;
+    var dots=[], lastHourStamp = null;
     for(var jj=0; jj<pts.length; jj++){
       var pT = (typeof pts[jj].t === 'number') ? pts[jj].t : null;
       if(pT == null) continue;
       var hourStamp = Math.floor(pT / 3600000);
       if(hourStamp === lastHourStamp) continue;
       lastHourStamp = hourStamp;
-      var chAgeH = Math.max(0, (nowMs - pT) / 3600000);
-      var chCol = _trkColorForAgeH(chAgeH);
-      var dot = L.circleMarker(pts[jj].ll,{
-        pane:'trackPane', radius:5, color:'#fff', weight:1.5,
-        fillColor:chCol, fillOpacity:0.95
-      }).addTo(map);
-      dot.on('click', function(e){ _openTrkPopup(e.latlng); });
-      window._trkGradLines.push(dot);
+      dots.push({ll:pts[jj].ll, col:_trkColorForAgeH(Math.max(0, (nowMs - pT) / 3600000))});
     }
+    var r, k, lyr, sig;
+    for(k=0; k<runs.length; k++){
+      r=runs[k]; lyr=_trkRunLayers[k];
+      sig=r.ll.length+'|'+r.ll[0][0]+','+r.ll[0][1]+'|'+r.ll[r.ll.length-1][0]+','+r.ll[r.ll.length-1][1];
+      if(lyr){
+        if(lyr.options.color!==r.col) lyr.setStyle({color:r.col});
+        if(lyr._trkSig!==sig){ lyr.setLatLngs(r.ll); lyr._trkSig=sig; }
+      } else {
+        lyr=L.polyline(r.ll,{pane:'trackPane', color:r.col, weight:5, opacity:0.95}).addTo(map);
+        lyr.on('click', function(e){ _trkOpenPopup(e.latlng); });
+        lyr._trkSig=sig;
+        _trkRunLayers.push(lyr);
+      }
+    }
+    while(_trkRunLayers.length>runs.length){ lyr=_trkRunLayers.pop(); if(map.hasLayer(lyr)) map.removeLayer(lyr); }
+    for(k=0; k<dots.length; k++){
+      r=dots[k]; lyr=_trkDotLayers[k];
+      if(lyr){
+        if(lyr.options.fillColor!==r.col) lyr.setStyle({fillColor:r.col});
+        var _dll=lyr.getLatLng(); if(_dll.lat!==r.ll[0]||_dll.lng!==r.ll[1]) lyr.setLatLng(r.ll);
+      } else {
+        lyr=L.circleMarker(r.ll,{pane:'trackPane', radius:5, color:'#fff', weight:1.5, fillColor:r.col, fillOpacity:0.95}).addTo(map);
+        lyr.on('click', function(e){ _trkOpenPopup(e.latlng); });
+        _trkDotLayers.push(lyr);
+      }
+    }
+    while(_trkDotLayers.length>dots.length){ lyr=_trkDotLayers.pop(); if(map.hasLayer(lyr)) map.removeLayer(lyr); }
+    window._trkGradLines=_trkRunLayers.concat(_trkDotLayers);
     _trkLastRenderedLen=pts.length;
     _trkLastFullRebuildMs=nowMs;
   }
   /* Rev612 (fix bug feedback Carlos: "no hay conexión con el barco"):
      el segmento puente último-punto → posición del barco se dibuja SIEMPRE
-     y se refresca en cada llamada a updateTrackGradient. Antes vivía dentro
-     del bloque fullRebuildDue (30 s) → el puente quedaba clavado en la
-     posición vieja del barco cuando la lista de puntos no crecía.
-     window._trkBridge se destruye y recrea; separado del array gradient
-     porque tiene ciclo de vida distinto. */
+     y se refresca en cada llamada a updateTrackGradient.
+     Rev957: se reutiliza el mismo trazo (antes se quitaba y se creaba con
+     cada dato de estado); solo se mueven sus dos puntos si han cambiado. */
   try {
-    if (window._trkBridge && map.hasLayer(window._trkBridge)){
-      map.removeLayer(window._trkBridge);
-    }
-    window._trkBridge = null;
     if (typeof bPos === 'object' && bPos && typeof bPos.lat === 'number' && typeof bPos.lng === 'number' && pts.length){
       var lastPt = pts[pts.length-1].ll;
-      window._trkBridge = L.polyline([[lastPt[0],lastPt[1]],[bPos.lat,bPos.lng]],{
-        pane:'trackPane',color:'rgb(30,220,50)',weight:5,opacity:0.95
-      }).addTo(map);
+      var _bsig = lastPt[0]+','+lastPt[1]+'|'+bPos.lat+','+bPos.lng;
+      if (window._trkBridge && map.hasLayer(window._trkBridge)){
+        if (window._trkBridge._trkSig !== _bsig){ window._trkBridge.setLatLngs([[lastPt[0],lastPt[1]],[bPos.lat,bPos.lng]]); window._trkBridge._trkSig = _bsig; }
+      } else {
+        window._trkBridge = L.polyline([[lastPt[0],lastPt[1]],[bPos.lat,bPos.lng]],{
+          pane:'trackPane',color:'rgb(30,220,50)',weight:5,opacity:0.95
+        }).addTo(map);
+        window._trkBridge._trkSig = _bsig;
+      }
+    } else {
+      _trkRemoveBridge();
     }
   } catch(_){}
+}
+function _trkOpenPopup(latlng){
+  var pts=_trkPtsShown;
+  var best=-1, bestD=Infinity;
+  for(var kk=0; kk<pts.length; kk++){
+    var dLat = latlng.lat - pts[kk].ll[0];
+    var dLng = latlng.lng - pts[kk].ll[1];
+    var d = dLat*dLat + dLng*dLng;
+    if(d<bestD){ bestD=d; best=kk; }
+  }
+  if(best<0) return;
+  var p = pts[best];
+  var when = (typeof p.t === 'number') ? new Date(p.t) : null;
+  var ageMinutes = when ? Math.round((Date.now()-p.t)/60000) : null;
+  /* Rev628: toLocaleString respeta el idioma UI (es-ES / en-GB) para
+     que el formato de fecha del popup coincida con el idioma escogido. */
+  var _dtLoc = (_lang==='en') ? 'en-GB' : 'es-ES';
+  var whenStr = when ? when.toLocaleString(_dtLoc) : '?';
+  var ageStr = '';
+  if(ageMinutes!=null){
+    if(_lang==='en'){
+      if(ageMinutes<1) ageStr = 'just now';
+      else if(ageMinutes<60) ageStr = ageMinutes+' min ago';
+      else if(ageMinutes<1440) ageStr = Math.round(ageMinutes/60)+' h ago';
+      else ageStr = Math.round(ageMinutes/1440)+' d ago';
+    } else {
+      if(ageMinutes<1) ageStr = 'ahora mismo';
+      else if(ageMinutes<60) ageStr = 'hace '+ageMinutes+' min';
+      else if(ageMinutes<1440) ageStr = 'hace '+Math.round(ageMinutes/60)+' h';
+      else ageStr = 'hace '+Math.round(ageMinutes/1440)+' d';
+    }
+  }
+  var _titleTxt = (_lang==='en') ? '📍 Track point' : '📍 Punto del track';
+  L.popup({className:'trk-pt-popup',closeButton:true,autoClose:true})
+   .setLatLng([p.ll[0],p.ll[1]])
+   .setContent('<div style="font-size:14px;color:#222;line-height:1.4"><b style="color:#000">'+_titleTxt+'</b><br><span style="color:#444">'+whenStr+'</span><br><span style="color:#666">'+ageStr+'</span></div>')
+   .openOn(map);
+}
+function _trkRemoveBridge(){
+  if (window._trkBridge && map.hasLayer(window._trkBridge)) map.removeLayer(window._trkBridge);
+  window._trkBridge = null;
 }
 /* Rev610 Bloque C: sincronizar slider + checkbox con localStorage al arrancar. */
 (function _syncTrkUIFromStorage(){
