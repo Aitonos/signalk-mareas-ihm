@@ -1032,7 +1032,8 @@ body.mobile-ui #m-sb-toggle{right:92px}
    Ahora: bucle JS calcula la fase (now - START) % PERIOD a cada frame y
    actualiza las variables CSS --glow-blur y --glow-color. Ambos botones
    leen las MISMAS vars → 100% sincronizados, independientemente de cuándo
-   se colapsaron. El bucle corre SIEMPRE (siempre que haya .at-edge en el DOM). */
+   se colapsaron. Rev953: ya no hay bucle; ver _syncToggleGlow (Web
+   Animations por botón). Estas reglas quedan como aspecto en reposo. */
 body.mobile-ui #m-lb-toggle.at-edge,
 body.mobile-ui #m-sb-toggle.at-edge{
   box-shadow:0 0 var(--glow-blur,5px) var(--glow-color,rgba(255,178,63,.3)),
@@ -1040,6 +1041,17 @@ body.mobile-ui #m-sb-toggle.at-edge{
   border-color:var(--glow-border,rgba(255,178,63,.4));
   transition:none;
 }
+/* Rev953: halo del brillo. Fijo con la sombra en su punto máximo; lo que
+   se anima es solo su opacidad (_syncToggleGlow), que el navegador mueve
+   sin recalcular estilos ni repintar. Sin animación (Raspberry) no se ve. */
+body.mobile-ui #m-lb-toggle.at-edge::after,
+body.mobile-ui #m-sb-toggle.at-edge::after,
+body.mobile-ui .m-bb-scroll-ind.show::after{
+  content:'';position:absolute;inset:-1.5px;border-radius:inherit;pointer-events:none;
+  border:1.5px solid rgba(255,178,63,1);opacity:0;
+  box-shadow:0 0 28px rgba(255,178,63,1),0 0 47.6px rgba(255,178,63,.6);
+}
+body.mobile-ui .m-bb-scroll-ind.show::after{box-shadow:0 0 28px rgba(255,178,63,1),0 0 42px rgba(255,178,63,.6)}
 body.mobile-ui #m-lb-toggle.at-edge{left:8px}
 body.mobile-ui #m-sb-toggle.at-edge{right:8px}
 body.mobile-ui #m-sb-toggle:active,
@@ -6953,6 +6965,57 @@ function _aisIconHdgDeg(t){
   }
   return t.cog!=null?(t.cog*180/Math.PI):0;
 }
+/* Rev953 (medición 25-12): cada icono AIS llevaba dentro una copia entera
+   del SVG (boat-cenital: 127 elementos, 21 filtros, 42 desenfoques). Con
+   130 barcos eran ~12 000 nodos en el mapa y cada refresco costaba
+   110-280 ms. Ahora cada variante (dibujo + color) se prepara UNA vez, sin
+   filtros, marcadores ni patrones y con colores planos, y los iconos la
+   muestran como <img>: un nodo por barco y el navegador la dibuja una vez
+   por tamaño. Mismo dibujo y mismos colores por tipo de buque. */
+var _aisFlatUriCache={};
+function _aisFlatUri(kind,col){
+  var key=kind+'|'+(col||'');
+  if(Object.prototype.hasOwnProperty.call(_aisFlatUriCache,key)) return _aisFlatUriCache[key];
+  var src=(kind==='A')?aisClassAsvgText:boatSvgText;
+  if(!src) return null;
+  var s=src
+    .replace(/<metadata[\s\S]*?<\/metadata>/gi,'')
+    .replace(/<sodipodi:namedview[\s\S]*?(<\/sodipodi:namedview>|\/>)/gi,'')
+    .replace(/<filter\b[\s\S]*?<\/filter>/gi,'')
+    .replace(/<marker\b[\s\S]*?<\/marker>/gi,'')
+    .replace(/<pattern\b[\s\S]*?<\/pattern>/gi,'')
+    .replace(/filter:url\([^)]*\);?/gi,'')
+    .replace(/\s+filter="[^"]*"/gi,'')
+    .replace(/marker(-start|-mid|-end)?:url\([^)]*\);?/gi,'')
+    .replace(/\s+marker(-start|-mid|-end)?="[^"]*"/gi,'')
+    .replace(/<svg\b/,'<svg preserveAspectRatio="none"');
+  if(kind==='A'){
+    if(col){
+      s=s.replace(/fill:#[0-9a-fA-F]{3,6}/g,'fill:'+col)
+         .replace(/fill="#[0-9a-fA-F]{3,6}"/g,'fill="'+col+'"')
+         .replace(/fill="url\([^)]*\)"/g,'fill="'+col+'"');
+    } else {
+      /* sin tinte: colores originales, el degradado del casco en plano */
+      s=s.replace(/fill="url\([^)]*\)"/g,'fill="#1f4a78"');
+    }
+  } else {
+    s=s.replace(/fill:#[0-9a-fA-F]{3,6}/g,'fill:'+col)
+       .replace(/fill="[^"]*"/g,'fill="'+col+'"')
+       .replace(/fill:url\([^)]*\)/g,'fill:'+col);
+  }
+  s=s.replace(/stroke:url\([^)]*\)/g,'stroke:none').replace(/stroke="url\([^)]*\)"/g,'stroke="none"');
+  var uri=null;
+  try{ uri=URL.createObjectURL(new Blob([s],{type:'image/svg+xml'})); }catch(_){
+    try{ uri='data:image/svg+xml;base64,'+btoa(unescape(encodeURIComponent(s))); }catch(__){ uri=null; }
+  }
+  _aisFlatUriCache[key]=uri;
+  return uri;
+}
+function _aisFlatImg(kind,col,w,h){
+  var uri=_aisFlatUri(kind,col);
+  if(!uri) return '<svg viewBox="0 0 456 153" width="'+w+'" height="'+h+'" preserveAspectRatio="none" style="display:block"><path d="M450 76C450 36 400 4 228 4S6 36 6 76s50 72 222 72 222-36 222-72Z" fill="'+(col||'#888888')+'" stroke="#fff" stroke-width="4"/></svg>';
+  return '<img src="'+uri+'" width="'+w+'" height="'+h+'" alt="" draggable="false" style="display:block;width:'+w+'px;height:'+h+'px;pointer-events:none">';
+}
 function mkAisBoatIcon(lenPx,hdgDeg,isStatic,aisClass,beamPx,shipType,fromCache){
   /* Rev333: dimensionado por ESLORA + MANGA reales del AIS.
      - aisClass="A": SVG vectorial mercante (60×180 viewBox = manga:eslora 1:3),
@@ -6984,8 +7047,6 @@ function mkAisBoatIcon(lenPx,hdgDeg,isStatic,aisClass,beamPx,shipType,fromCache)
       ? Math.max(4,Math.round(beamPx * SVG_BEAM_COMP))
       : Math.max(4,Math.round(h/4 * SVG_BEAM_COMP));     /* fallback ratio 1:4 compensado */
     var rotA=(hdgDeg||0);
-    var svgA=aisClassAsvgText
-      .replace(/<svg\b/,'<svg width="'+w+'" height="'+h+'" preserveAspectRatio="none"');
     /* Rev349: tinte por shipType. Si hay shipType reconocido con color (no
        null), tinta el SVG entero con ese color independientemente del estado
        de movimiento (un tanque sigue siendo tanque parado o moviendo). Si
@@ -6993,18 +7054,10 @@ function mkAisBoatIcon(lenPx,hdgDeg,isStatic,aisClass,beamPx,shipType,fromCache)
        previa: naranja si moving, multicolor si estático. */
     var _typeInfo = _aisTypeInfo(shipType);
     var _tintCol = _typeInfo && _typeInfo.tint ? _typeInfo.tint : null;
-    if (_tintCol) {
-      svgA = svgA
-        .replace(/fill:#[0-9a-fA-F]{3,6}/g,'fill:'+_tintCol)
-        .replace(/fill="#[0-9a-fA-F]{3,6}"/g,'fill="'+_tintCol+'"')
-        .replace(/fill="url\([^)]*\)"/g,'fill="'+_tintCol+'"');
-    } else if (!isStatic) {
-      /* SVG entero pintado naranja vivo para destacar movimiento */
-      svgA = svgA
-        .replace(/fill:#[0-9a-fA-F]{3,6}/g,'fill:#e67e22')
-        .replace(/fill="#[0-9a-fA-F]{3,6}"/g,'fill="#e67e22"')
-        .replace(/fill="url\([^)]*\)"/g,'fill="#e67e22"');
-    }
+    /* Rev953: mismo dibujo, en colores planos, como imagen compartida
+       (ver _aisFlatImg). Tinte por tipo; naranja si se mueve; colores
+       originales (sin degradado) si está parado y sin tipo. */
+    var svgA = _aisFlatImg('A', _tintCol || (!isStatic ? '#e67e22' : ''), w, h);
     var dim = isStatic ? 'filter:saturate(.55) brightness(.85);' : '';
     /* Rev388: si fromCache, envolver el icono rotado en un contenedor
        position:relative + overlay X sin rotar superpuesta. */
@@ -7022,12 +7075,7 @@ function mkAisBoatIcon(lenPx,hdgDeg,isStatic,aisClass,beamPx,shipType,fromCache)
   var w=Math.max(6,Math.round(lenPx));var h=Math.max(3,Math.round(w/BOAT_ASPECT));
   var rot=(-90+(hdgDeg||0));
   if(boatSvgText){
-    var svgMod=boatSvgText
-      .replace(/<svg\b/,'<svg width="'+w+'" height="'+h+'" preserveAspectRatio="none"')
-      .replace(/fill:#[0-9a-fA-F]{3,6}/g,'fill:'+col)
-      .replace(/fill="[^"]*"/g,'fill="'+col+'"')
-      .replace(/fill:url\([^)]*\)/g,'fill:'+col)
-      .replace(/fill:none/g,'fill:none');
+    var svgMod=_aisFlatImg('B', col, w, h);
     var innerB='<div style="width:'+w+'px;height:'+h+'px;transform:rotate('+rot+'deg);transform-origin:center center;line-height:0">'+svgMod+'</div>';
     if(fromCache){
       innerB='<div style="position:relative;width:'+w+'px;height:'+h+'px">'+innerB+_mkAisCacheXOverlay(w,h)+'</div>';
@@ -12040,7 +12088,7 @@ function m_trkClearOwn(){
 /* ── AIS ── */
 function loadAIS(){
   fetch(A+'/anchor-watch/ais').then(function(r){return r.ok?r.json():null}).then(function(d){
-    if(!d||!d.targets){checkAisBorneoAlarm([]);return;}aisTargets=d.targets;aisLyrGroup.clearLayers();
+    if(!d||!d.targets){checkAisBorneoAlarm([]);return;}aisTargets=d.targets;
     /* Sync highlight with the currently-selected target instead of clearing blindly */
     if(_selectedAisMmsi){
       var _selT=null;
@@ -12117,18 +12165,7 @@ function loadAIS(){
         var _dToBoat=hav(bPos,{lat:t.lat,lng:t.lng});
         if(_dToBoat>_radiusM){return;}
       }
-      var aisLen=t.length||20;
-      var lenPx=m2px(aisLen,z,t.lat);
-      if(lenPx<3)lenPx=3; /* absolute minimum for visibility */
-      var hdgDeg=_aisIconHdgDeg(t);
-      /* Rev403: la X de "datos estimados" SOLO si la POSICIÓN es cache
-   (target fantasma fuera del feed). Si el target está vivo y solo el name
-   o estáticos vienen del cache, NO X. */
-var _isGhost=!!(t.fromCache && t.fromCache.indexOf('position')>=0);
-var mk=L.marker([t.lat,t.lng],{icon:mkAisBoatIcon(lenPx,hdgDeg,t.isStatic,t.aisClass,(typeof t.beam==='number'&&t.beam>0)?m2px(t.beam,z,t.lat):null,t.shipType,_isGhost),zIndexOffset:400});
-      mk.on('click',function(){showAisPopup(t);});
-      mk.bindTooltip('<b style="font-size:14px">'+_escHtml(t.name||'?')+'</b>',{permanent:false,direction:'top',offset:[0,-10]});
-      aisLyrGroup.addLayer(mk);
+      /* Rev953: los iconos los pone _aisSyncMarkers (abajo). */
       var mmsi=t.mmsi||'?';
       if(!aisTrackHist[mmsi])aisTrackHist[mmsi]=[];
       /* Rev774: eliminado el dedupe de 15 m que introduje en Rev769. Era
@@ -12148,6 +12185,7 @@ var mk=L.marker([t.lat,t.lng],{icon:mkAisBoatIcon(lenPx,hdgDeg,t.isStatic,t.aisC
       }
       if(aisTrackHist[mmsi].length>200)aisTrackHist[mmsi]=aisTrackHist[mmsi].slice(-150);
     });
+    _aisSyncMarkers(d.targets);
     drawAisTracks();
     checkAisBorneoAlarm(d.targets);
     try{localStorage.setItem('ihm-aisTrkHist',JSON.stringify(aisTrackHist));}catch(e){}
@@ -12155,11 +12193,22 @@ var mk=L.marker([t.lat,t.lng],{icon:mkAisBoatIcon(lenPx,hdgDeg,t.isStatic,t.aisC
 }
 /* Rebuild all AIS marker icons at current zoom (called on zoomend) */
 function refreshAisIcons(){
-  if(!aisTargets||!aisTargets.length||!map)return;
+  if(!aisTargets||!map)return;
+  _aisSyncMarkers(aisTargets);
+}
+/* Rev953 (medición 25-12): antes, cada 6 s y en cada zoom, se borraban
+   TODOS los iconos AIS (clearLayers) y se creaban de nuevo. Ahora cada
+   barco conserva su marcador: si se ha movido, se mueve; si ha cambiado
+   el rumbo, el tamaño o el tipo, se cambia el icono; si sale de la lista
+   o del radio, se quita. El clic y la etiqueta usan siempre el dato
+   más reciente del barco. */
+var _aisMkById={};
+function _aisSyncMarkers(targets){
+  if(!map||!aisLyrGroup)return;
   var z=map.getZoom();
-  aisLyrGroup.clearLayers();
   var _radiusM=_aisRadiusKm*1000;
-  aisTargets.forEach(function(t){
+  var seen={};
+  (targets||[]).forEach(function(t){
     /* Rev395: filtro por radio configurable. */
     if(bPos){
       var _dToBoat=hav(bPos,{lat:t.lat,lng:t.lng});
@@ -12167,17 +12216,37 @@ function refreshAisIcons(){
     }
     var aisLen=t.length||20;
     var lenPx=m2px(aisLen,z,t.lat);
-    if(lenPx<3)lenPx=3;
+    if(lenPx<3)lenPx=3; /* absolute minimum for visibility */
     var hdgDeg=_aisIconHdgDeg(t);
     /* Rev403: la X de "datos estimados" SOLO si la POSICIÓN es cache
-   (target fantasma fuera del feed). Si el target está vivo y solo el name
-   o estáticos vienen del cache, NO X. */
-var _isGhost=!!(t.fromCache && t.fromCache.indexOf('position')>=0);
-var mk=L.marker([t.lat,t.lng],{icon:mkAisBoatIcon(lenPx,hdgDeg,t.isStatic,t.aisClass,(typeof t.beam==='number'&&t.beam>0)?m2px(t.beam,z,t.lat):null,t.shipType,_isGhost),zIndexOffset:400});
-    mk.on('click',function(){showAisPopup(t);});
-    mk.bindTooltip('<b style="font-size:14px">'+_escHtml(t.name||'?')+'</b>',{permanent:false,direction:'top',offset:[0,-10]});
+       (target fantasma fuera del feed). */
+    var _isGhost=!!(t.fromCache && t.fromCache.indexOf('position')>=0);
+    var beamPx=(typeof t.beam==='number'&&t.beam>0)?m2px(t.beam,z,t.lat):null;
+    var id=String(t.mmsi||('?'+t.lat+','+t.lng));
+    while(seen[id]) id+='#';
+    seen[id]=1;
+    var ik=[Math.round(lenPx),Math.round(hdgDeg),t.isStatic?1:0,t.aisClass||'',beamPx==null?'':Math.round(beamPx),
+            t.shipType||'',_isGhost?1:0,aisClassAsvgText?1:0,boatSvgText?1:0].join('|');
+    var nm=t.name||'?';
+    var e=_aisMkById[id];
+    if(e && aisLyrGroup.hasLayer(e.mk)){
+      var ll=e.mk.getLatLng();
+      if(ll.lat!==t.lat||ll.lng!==t.lng) e.mk.setLatLng([t.lat,t.lng]);
+      if(e.ik!==ik){ e.mk.setIcon(mkAisBoatIcon(lenPx,hdgDeg,t.isStatic,t.aisClass,beamPx,t.shipType,_isGhost)); e.ik=ik; }
+      if(e.nm!==nm){ e.mk.setTooltipContent('<b style="font-size:14px">'+_escHtml(nm)+'</b>'); e.nm=nm; }
+      e.mk._aisT=t;
+      return;
+    }
+    var mk=L.marker([t.lat,t.lng],{icon:mkAisBoatIcon(lenPx,hdgDeg,t.isStatic,t.aisClass,beamPx,t.shipType,_isGhost),zIndexOffset:400});
+    mk._aisT=t;
+    mk.on('click',function(){showAisPopup(mk._aisT);});
+    mk.bindTooltip('<b style="font-size:14px">'+_escHtml(nm)+'</b>',{permanent:false,direction:'top',offset:[0,-10]});
     aisLyrGroup.addLayer(mk);
+    _aisMkById[id]={mk:mk,ik:ik,nm:nm};
   });
+  for(var k in _aisMkById){
+    if(!seen[k]){ try{ aisLyrGroup.removeLayer(_aisMkById[k].mk); }catch(_){} delete _aisMkById[k]; }
+  }
 }
 function drawAisTracks(){
   aisTrackGroup.clearLayers();
@@ -13191,8 +13260,13 @@ function checkAisBorneoAlarm(targets){
     return;
   }
   if(alerts.length>0){
-    list.innerHTML='';
-    alerts.forEach(function(a){
+    /* Rev953 (medición 25-12): en el móvil la lista solo se ve con el panel
+       abierto (.m-open). Cerrado, no se rehacen sus filas cada 6 s; al
+       abrirlo, m_toggleAisList pide los AIS y la lista se pinta entera.
+       Contadores, aros y alarmas siguen igual. */
+    var _aisListShown=!(document.body.classList.contains('mobile-ui') && !panel.classList.contains('m-open'));
+    if(_aisListShown) list.innerHTML='';
+    if(_aisListShown) alerts.forEach(function(a){
       var item=document.createElement('div');item.className='ais-alert-item';
       var bgc=a.inBorneo?(a.acked?'rgba(255,152,0,.08)':'rgba(231,76,60,.12)'):'transparent';
       if(a.isDragging)bgc='rgba(255,0,0,.2)';
@@ -18132,6 +18206,9 @@ function m_toggleAisList(){
     if (list) list.classList.remove('ais-collapsed');
     if (typeof loadAIS === 'function') { try { loadAIS(); } catch(e){} }
     panel.classList.add('m-open');
+    /* Rev953: la lista no se pinta con el panel cerrado; pintarla ya con
+       los últimos datos, sin esperar a la respuesta de loadAIS. */
+    try{ if (aisTargets && aisTargets.length) checkAisBorneoAlarm(aisTargets); }catch(_){}
     /* Rev493: sincronizar estado visual de los toggles AIS+Tracks al abrir. */
     try{ m_aisHdrSyncUI(); }catch(_){}
     /* Rev408 — AUDIT FIX: ELIMINADO style.cssText inline. Inline !important
@@ -21984,58 +22061,67 @@ var _mSnoozeTimer = null;
 /* Rev296: toggle de las sidebars. El triángulo se anima AL BORDE cuando la
    sidebar se esconde (clase .at-edge en CSS hace la transición). Texto del
    triángulo invierte para indicar "expand" cuando está colapsado. */
-/* Rev323: glow JS-driven con requestAnimationFrame. El intento Rev322 con
-   CSS animation + animation-delay tampoco funcionó porque el browser NO
-   re-aplica delay sobre animaciones ya en curso (cambio de delay solo afecta
-   al próximo restart de animation-name). Resultado: cuando colapsabas el 2º
-   botón, el 1º que llevaba glowing X segundos se reseteaba.
-   Solución correcta: NO usar @keyframes. Un bucle JS único en :root setea
-   las CSS vars --glow-blur, --glow-color y --glow-border a cada frame en
-   función de la fase global (now - START) % PERIOD. AMBOS botones leen las
-   mismas vars ⇒ sincronía exacta y permanente, independientemente del
-   momento de cada collapse. El bucle se duerme cuando no hay .at-edge en
-   el DOM (no consume CPU si ambas sidebars están abiertas). */
-var _M_TOGGLE_GLOW_PERIOD = 5000;
-var _M_TOGGLE_GLOW_START = (typeof performance!=='undefined' && performance.now) ? performance.now() : Date.now();
-var _M_TOGGLE_GLOW_RUNNING = false;
-function _glowFrame(){
-  var anyEdge = !!document.querySelector('#m-sb-toggle.at-edge, #m-lb-toggle.at-edge, .m-bb-scroll-ind.show');
-  if (!anyEdge) {
-    _M_TOGGLE_GLOW_RUNNING = false;
-    /* limpia vars y deja al CSS el reposo (rgba .3) */
-    var rs = document.documentElement.style;
-    rs.removeProperty('--glow-blur');
-    rs.removeProperty('--glow-color');
-    rs.removeProperty('--glow-tail');
-    rs.removeProperty('--glow-border');
-    return;
+/* Rev323: brillo sincronizado de los botones del borde (toggles laterales
+   y flechas del bottom-bar), periodo 5 s, todos en la misma fase.
+   Rev953 (medición 25-12): el bucle requestAnimationFrame de Rev323
+   escribía 4 variables CSS en :root en CADA fotograma; al heredarse, el
+   navegador recalculaba el estilo de toda la página (~10 600 elementos)
+   60 veces por segundo, y como las flechas del bottom-bar tienen .show
+   siempre (Rev491), no paraba nunca: 87 % de CPU en reposo. Ahora cada
+   botón lleva su propia animación (Web Animations) con startTime=0, así
+   que todas comparten la fase del reloj del documento: misma sincronía
+   que Rev323 sin tocar el resto de la página. En la Raspberry
+   (body.m-pi-browser) el brillo queda fijo, sin animar. */
+var _M_GLOW_PERIOD = 5000;
+var _M_GLOW_ON_SEL = '#m-sb-toggle.at-edge, #m-lb-toggle.at-edge, .m-bb-scroll-ind.show';
+function _glowKeyframes(tailK){
+  function f(i){
+    var b = 5 + 23 * i;
+    return {
+      boxShadow: '0 0 ' + b.toFixed(1) + 'px rgba(255,178,63,' + (0.3 + 0.7 * i).toFixed(2) + '), ' +
+                 '0 0 ' + (b * tailK).toFixed(1) + 'px rgba(255,178,63,' + (0.6 * i).toFixed(2) + ')',
+      borderColor: 'rgba(255,178,63,' + (0.4 + 0.6 * i).toFixed(2) + ')'
+    };
   }
-  var now = (typeof performance!=='undefined' && performance.now) ? performance.now() : Date.now();
-  var t = ((now - _M_TOGGLE_GLOW_START) % _M_TOGGLE_GLOW_PERIOD) / _M_TOGGLE_GLOW_PERIOD; // 0..1
-  /* Curva: fade in lento 0→0.6 hasta pico, apagado rápido 0.6→0.75, reposo 0.75→1 */
-  var intensity;
-  if (t < 0.6) intensity = (t / 0.6);              // 0 → 1 (suave por la cubic-bezier que aplicamos abajo)
-  else if (t < 0.75) intensity = 1 - ((t-0.6)/0.15); // 1 → 0
-  else intensity = 0;                               // reposo
-  /* easing in/out: smoothstep */
-  intensity = intensity*intensity*(3-2*intensity);
-  var blur = (5 + 23 * intensity).toFixed(1) + 'px';
-  var alphaMain = (0.3 + 0.7 * intensity).toFixed(2);
-  var alphaTail = (0.0 + 0.6 * intensity).toFixed(2);
-  var alphaBord = (0.4 + 0.6 * intensity).toFixed(2);
-  var st = document.documentElement.style;
-  st.setProperty('--glow-blur', blur);
-  st.setProperty('--glow-color', 'rgba(255,178,63,'+alphaMain+')');
-  st.setProperty('--glow-tail', 'rgba(255,178,63,'+alphaTail+')');
-  st.setProperty('--glow-border', 'rgba(255,178,63,'+alphaBord+')');
-  requestAnimationFrame(_glowFrame);
+  /* Misma curva que Rev323: sube suave hasta 0,6, baja rápido hasta 0,75, reposo. */
+  var lo = f(0), hi = f(1);
+  return [
+    Object.assign({ offset: 0, easing: 'ease-in-out' }, lo),
+    Object.assign({ offset: 0.6, easing: 'ease-in-out' }, hi),
+    Object.assign({ offset: 0.75 }, lo),
+    Object.assign({ offset: 1 }, lo)
+  ];
 }
+var _M_GLOW_HALO_KF = [
+  { offset: 0, opacity: 0, easing: 'ease-in-out' },
+  { offset: 0.6, opacity: 1, easing: 'ease-in-out' },
+  { offset: 0.75, opacity: 0 },
+  { offset: 1, opacity: 0 }
+];
 function _syncToggleGlow(){
-  /* Sólo arranca el bucle si no está corriendo. Idempotente. */
-  if (_M_TOGGLE_GLOW_RUNNING) return;
-  if (!document.querySelector('#m-sb-toggle.at-edge, #m-lb-toggle.at-edge, .m-bb-scroll-ind.show')) return;
-  _M_TOGGLE_GLOW_RUNNING = true;
-  requestAnimationFrame(_glowFrame);
+  var still = document.body.classList.contains('m-pi-browser') || typeof Element.prototype.animate !== 'function';
+  var els = document.querySelectorAll('#m-sb-toggle, #m-lb-toggle, .m-bb-scroll-ind');
+  for (var i = 0; i < els.length; i++){
+    var el = els[i];
+    var on = !still && el.matches(_M_GLOW_ON_SEL);
+    if (on && !el._glowAnim){
+      try{
+        /* Preferido: opacidad del halo ::after (sin repintar). Si el
+           navegador no anima pseudo-elementos, la sombra del propio botón. */
+        var an = el.animate(_M_GLOW_HALO_KF, { duration: _M_GLOW_PERIOD, iterations: Infinity, pseudoElement: '::after' });
+        if (!an.effect || an.effect.pseudoElement !== '::after'){
+          an.cancel();
+          an = el.animate(_glowKeyframes(el.classList.contains('m-bb-scroll-ind') ? 1.5 : 1.7),
+                          { duration: _M_GLOW_PERIOD, iterations: Infinity });
+        }
+        an.startTime = 0;
+        el._glowAnim = an;
+      }catch(_){ el._glowAnim = null; }
+    } else if (!on && el._glowAnim){
+      try{ el._glowAnim.cancel(); }catch(_){}
+      el._glowAnim = null;
+    }
+  }
 }
 /* Sprint F (Rev454/456): mini flechas del bottom-bar.
    - Bar visible:

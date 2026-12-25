@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased] (Rev949-Rev952)
+## [Unreleased] (Rev949-Rev953)
 
 ### English
 
@@ -12,6 +12,9 @@
 - **Fixed - boats from signalk-p2p-plugin no longer show as your own AIS (Rev951).** Boats of other mesh users and the targets they relay get the "P2P" label.
 - **Fixed - boats taken from AISHub showed as "own AIS" (Rev952).** Signal K now marks what AnchorWatch republishes with the bare plugin id, which the old check missed. A boat is "own AIS" now only if your own receiver gave its position in the last 10 minutes.
 - **Changed - aisstream.io stops on 31 Dec 2026 (Rev949).** The free service closes that day; the plugin no longer connects from then on.
+- **Fixed - the map no longer keeps the processor busy while idle (Rev953).** The glow on the edge buttons restyled the whole page on every frame; it now animates on its own layer, and stays still on the Raspberry Pi.
+- **Changed - lighter AIS icons (Rev953).** Same drawings and colours per vessel type, in flat colours without blur, drawn once and shared, so 130 boats are about 130 page elements instead of 12,000.
+- **Changed - AIS boats are updated in place (Rev953).** Every 6 s each boat moves or turns instead of all icons being rebuilt, and the AIS list is only refreshed while it is open.
 
 ### Español
 
@@ -23,6 +26,9 @@
 - **Arreglado - los barcos de signalk-p2p-plugin ya no salen como tu AIS propio (Rev951).** Los barcos de otros usuarios del mesh y los blancos que reenvían llevan la etiqueta «P2P».
 - **Arreglado - barcos traídos de AISHub salían como «AIS propio» (Rev952).** Signal K marca ahora lo que republica AnchorWatch con el id del plugin a secas, y la comprobación antigua no lo reconocía. Un barco es «AIS propio» solo si tu receptor dio su posición en los últimos 10 minutos.
 - **Cambiado - aisstream.io se apaga el 31-12-2026 (Rev949).** El servicio gratuito cierra ese día; el plugin deja de conectarse a partir de entonces.
+- **Arreglado - el mapa ya no tiene el procesador ocupado en reposo (Rev953).** El brillo de los botones del borde recalculaba toda la página en cada fotograma; ahora se anima en su propia capa, y en la Raspberry Pi queda fijo.
+- **Cambiado - iconos AIS más ligeros (Rev953).** Los mismos dibujos y colores por tipo de buque, en colores planos y sin desenfoque, preparados una vez y compartidos: 130 barcos son unos 130 elementos de la página en vez de 12 000.
+- **Cambiado - los barcos AIS se actualizan sin rehacerse (Rev953).** Cada 6 s cada barco se mueve o gira en vez de rehacer todos los iconos, y la lista AIS solo se refresca con el panel abierto.
 
 ## [2.19.3] - 2026-12-19 (Rev946)
 
