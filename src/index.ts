@@ -133,7 +133,7 @@ function isPositionValue(v: unknown): v is PositionValue {
 // timestamp + git hash so we can verify exactly which build is running on the Pi
 // without ambiguity. ("¿Qué versión tengo deployada?" → /api/paths or landing.)
 const PLUGIN_VERSION: string = (esmRequire("../package.json") as { version: string }).version;
-const PLUGIN_REVISION = "Rev960";
+const PLUGIN_REVISION = "Rev961";
 
 // Rev478 (C-17): schemaVersion=2. Introduce bloque `grounding` (FSM Physics/
 // Config/Notification de Rev477) y `gpsAgeMs` (C-12). Frontend cacheado con
@@ -9834,12 +9834,14 @@ expressApp.get("/signalk-mareas-ihm/navtiles/:z/:x/:y.png", async (req: any, res
     try { res.status(502).set("Content-Type","image/png").send(TRANSPARENT_PNG); } catch { /* ignore */ }
   };
 
-  // Sin receta de proveedor externo la capa está deshabilitada: transparente
-  // con cache fuerte para que el cliente no insista.
+  // Sin receta de proveedor externo la capa está deshabilitada. Rev961: 204
+  // ("no hay tesela") en vez de un PNG transparente con 200, para que un
+  // proxy de cartas que guarde teselas (carta "por URL" de otro plugin) no
+  // se quede con teselas vacías como si fueran buenas. Sin caché: en cuanto
+  // se pegue la receta, la capa aparece.
   if (!_extTileProvider) {
-    res.set("Cache-Control", "public, max-age=3600");
-    res.set("Content-Type", "image/png");
-    res.send(TRANSPARENT_PNG);
+    res.set("Cache-Control", "no-store");
+    res.status(204).end();
     return;
   }
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased] (Rev961)
+
+### English
+
+- **Fixed - a chart added by URL in another plugin no longer keeps empty tiles (Rev961).** Without an external tile recipe, `/navtiles` now answers "no tile" (204) instead of a blank image, so a chart provider that keeps tiles offline does not store blanks as good ones.
+
+### Español
+
+- **Corregido - una carta añadida por URL en otro plugin ya no guarda teselas vacías (Rev961).** Sin receta de teselas externas, `/navtiles` responde "no hay tesela" (204) en vez de una imagen en blanco, para que un proveedor de cartas que las guarda sin conexión no las tome por buenas.
+
 ## [2.20.0] - 2026-12-25 (Rev949-Rev960)
 
 ### English
