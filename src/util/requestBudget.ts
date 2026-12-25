@@ -113,6 +113,10 @@ export class RequestBudget {
     const s = this.store.get(this.name);
     // Keep a day of stamps; drop clock jumps into the future too.
     s.stamps = s.stamps.filter((t) => t > now - DAY && t <= now + 60_000);
+    // Rev960: no block lasts more than a day. One further ahead was set while
+    // the clock was wrong (the Pi has jumped to 2080 before) and would
+    // otherwise silence the source for decades, even across restarts.
+    if (s.blockedUntilMs > now + DAY) { s.blockedUntilMs = 0; this.store.save(); }
     return s;
   }
 
@@ -156,8 +160,9 @@ export class RequestBudget {
   }
 
   /** The server asked us to wait: no request before `untilMs`, even after a restart. */
-  block(untilMs: number): void {
+  block(untilMs: number, now: number = Date.now()): void {
     const s = this.store.get(this.name);
+    untilMs = Math.min(untilMs, now + DAY); // a server asking for more than a day gets a day
     if (untilMs > s.blockedUntilMs) {
       s.blockedUntilMs = untilMs;
       this.store.save();

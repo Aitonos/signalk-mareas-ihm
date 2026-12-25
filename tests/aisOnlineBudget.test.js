@@ -67,6 +67,21 @@ test('a restart keeps the last request and a server block', () => {
   assert.equal(b2.snapshot(t + 10_000).reason, 'interval');
 });
 
+test('a block never lasts more than a day, and one set with a wrong clock is dropped', () => {
+  const file = tmpFile();
+  const t = 1_000_000_000_000;
+  const b = new RequestBudget('x', { minIntervalMs: 1_000, maxPerHour: 60, maxPerDay: 600 }, new BudgetStore(file));
+  b.block(t + 365 * 24 * HOUR, t);
+  assert.equal(b.waitMs(t), 24 * HOUR);
+  // Written while the clock said 2080: after a restart with the right time it is ignored.
+  const s = new BudgetStore(file);
+  s.get('y').blockedUntilMs = Date.UTC(2080, 0, 1);
+  s.flush();
+  const again = new RequestBudget('y', { minIntervalMs: 1_000, maxPerHour: 60, maxPerDay: 600 }, new BudgetStore(file));
+  assert.equal(again.waitMs(t), 0);
+  assert.equal(again.snapshot(t).blockedUntilMs, 0);
+});
+
 test('limits are cleaned: never under one second, one per hour, one per day', () => {
   const l = RequestBudget.clean({ minIntervalMs: -5, maxPerHour: 0, maxPerDay: NaN });
   assert.deepEqual(l, { minIntervalMs: 1_000, maxPerHour: 1, maxPerDay: 1 });

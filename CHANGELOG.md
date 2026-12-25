@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased] (Rev949-Rev959)
+## [2.20.0] - 2026-12-25 (Rev949-Rev960)
 
 ### English
 
@@ -8,6 +8,7 @@
 - **Added - limits per online AIS service (Rev949).** Minutes between requests and an optional daily cap for AISHub, AIS Friends and aiscatcher.org, in the "AIS online" settings.
 - **Fixed - restarting Signal K no longer sends early requests (Rev949).** The request count and any pause asked for by a server are kept on disk, so a restart waits its turn instead of triggering "too many requests".
 - **Fixed - AISHub "Too frequent requests!" now pauses the source (Rev949).** It comes inside a normal answer and was treated as a passing error; AIS Friends now honours Retry-After too.
+- **Fixed - a wrong system clock could silence an online AIS source for years (Rev960).** A pause asked for by a server now lasts at most a day, and one saved while the clock was wrong is dropped.
 - **Fixed - boats from the Open Waters network no longer show as your own AIS (Rev950).** The signalk-aiscast plugin brings them into Signal K; AnchorWatch now labels them "Open Waters", and your own receiver always wins over them.
 - **Fixed - boats from signalk-p2p-plugin no longer show as your own AIS (Rev951).** Boats of other mesh users and the targets they relay get the "P2P" label.
 - **Fixed - boats taken from AISHub showed as "own AIS" (Rev952).** Signal K now marks what AnchorWatch republishes with the bare plugin id, which the old check missed. A boat is "own AIS" now only if your own receiver gave its position in the last 10 minutes.
@@ -31,6 +32,7 @@
 - **Añadido - límites por servicio AIS por internet (Rev949).** Minutos entre consultas y un tope diario opcional para AISHub, AIS Friends y aiscatcher.org, en los ajustes «AIS por internet».
 - **Arreglado - reiniciar Signal K ya no adelanta consultas (Rev949).** La cuenta de consultas y las pausas que pide un servidor se guardan en disco, así que tras un reinicio se espera el turno en vez de provocar «demasiadas peticiones».
 - **Arreglado - el «Too frequent requests!» de AISHub ahora pausa la fuente (Rev949).** Llega dentro de una respuesta normal y se trataba como un error pasajero; AIS Friends respeta también Retry-After.
+- **Arreglado - un reloj del sistema equivocado podía dejar muda una fuente AIS por internet durante años (Rev960).** Una pausa pedida por un servidor dura como mucho un día, y la guardada con el reloj mal se descarta.
 - **Arreglado - los barcos de la red Open Waters ya no salen como tu AIS propio (Rev950).** El plugin signalk-aiscast los mete en Signal K; AnchorWatch los marca ahora como «Open Waters», y tu receptor siempre manda sobre ellos.
 - **Arreglado - los barcos de signalk-p2p-plugin ya no salen como tu AIS propio (Rev951).** Los barcos de otros usuarios del mesh y los blancos que reenvían llevan la etiqueta «P2P».
 - **Arreglado - barcos traídos de AISHub salían como «AIS propio» (Rev952).** Signal K marca ahora lo que republica AnchorWatch con el id del plugin a secas, y la comprobación antigua no lo reconocía. Un barco es «AIS propio» solo si tu receptor dio su posición en los últimos 10 minutos.
