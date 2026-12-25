@@ -1,5 +1,23 @@
 # Changelog
 
+## [Unreleased] (Rev949)
+
+### English
+
+- **Added - aiscatcher.org as a fourth online AIS source (Rev949).** Uses the AIS-catcher community API with a key from your station page; at most 25 of the 30 calls an hour it allows.
+- **Added - limits per online AIS service (Rev949).** Minutes between requests and an optional daily cap for AISHub, AIS Friends and aiscatcher.org, in the "AIS online" settings.
+- **Fixed - restarting Signal K no longer sends early requests (Rev949).** The request count and any pause asked for by a server are kept on disk, so a restart waits its turn instead of triggering "too many requests".
+- **Fixed - AISHub "Too frequent requests!" now pauses the source (Rev949).** It comes inside a normal answer and was treated as a passing error; AIS Friends now honours Retry-After too.
+- **Changed - aisstream.io stops on 31 Dec 2026 (Rev949).** The free service closes that day; the plugin no longer connects from then on.
+
+### Español
+
+- **Añadido - aiscatcher.org como cuarta fuente AIS por internet (Rev949).** Usa la API de la comunidad AIS-catcher con la clave de la página de tu estación; como mucho 25 de las 30 consultas por hora que permite.
+- **Añadido - límites por servicio AIS por internet (Rev949).** Minutos entre consultas y un tope diario opcional para AISHub, AIS Friends y aiscatcher.org, en los ajustes «AIS por internet».
+- **Arreglado - reiniciar Signal K ya no adelanta consultas (Rev949).** La cuenta de consultas y las pausas que pide un servidor se guardan en disco, así que tras un reinicio se espera el turno en vez de provocar «demasiadas peticiones».
+- **Arreglado - el «Too frequent requests!» de AISHub ahora pausa la fuente (Rev949).** Llega dentro de una respuesta normal y se trataba como un error pasajero; AIS Friends respeta también Retry-After.
+- **Cambiado - aisstream.io se apaga el 31-12-2026 (Rev949).** El servicio gratuito cierra ese día; el plugin deja de conectarse a partir de entonces.
+
 ## [2.19.3] - 2026-12-19 (Rev946)
 
 ### English

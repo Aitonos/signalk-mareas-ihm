@@ -22,6 +22,7 @@
  */
 
 import { BackoffScheduler } from "../util/backoffScheduler.js";
+import type { RequestBudget } from "../util/requestBudget.js";
 
 export interface AishubTargetUpdate {
   mmsi: string;
@@ -48,6 +49,8 @@ export interface AishubOptions {
   boundingBox: [[number, number], [number, number]];
   /** Ms entre polls. Default 65000 (respeta límite 1/min con margen). */
   pollIntervalMs?: number;
+  /** Rev949: request budget kept on disk (interval, hour and day caps, server block). */
+  budget?: RequestBudget;
 }
 
 interface AishubHandle {
@@ -68,6 +71,8 @@ interface AishubHandle {
     /* Rev865 (issue #40): visibilidad del rate-limit backoff. */
     rateLimitBackoffActive: boolean;
     nextPollInMs: number;
+    /** Rev949: request budget (null when none is set). */
+    budget: import("../util/requestBudget.js").BudgetSnapshot | null;
   };
 }
 
@@ -129,10 +134,14 @@ export function startAishub(opts: AishubOptions): AishubHandle {
 
   async function pollOnce() {
     if (closed || inFlight) return;
+    /* Rev949: the budget (kept across restarts) decides whether a request may go now. */
+    const holdMs = opts.budget ? opts.budget.waitMs(Date.now()) : 0;
+    if (holdMs > 0) { _scheduleAt(holdMs); return; }
     inFlight = true;
     const t0 = Date.now();
     lastPollMs = t0;
     pollCount++;
+    opts.budget?.record(t0);
     try {
       const url = bboxUrl();
       const ctrl = new AbortController();
@@ -192,6 +201,15 @@ export function startAishub(opts: AishubOptions): AishubHandle {
         lastErrorMs = Date.now();
         connected = false;
         error(lastError);
+        /* Rev949: "Too frequent requests!", "Blocked account!" and
+           "Expired account!" come in a normal 200 answer. Before, the
+           client asked again a minute later; now it backs off like a 429. */
+        if (/too frequent|blocked|expired|invalid username/i.test(String(header.ERROR_MESSAGE || ""))) {
+          backoff.onRateLimit();
+          debug(`entering rate-limit backoff (${header.ERROR_MESSAGE})`);
+        } else {
+          backoff.onTransientError();
+        }
         return;
       }
       const vessels: any[] = Array.isArray(parsed[1]) ? parsed[1] : [];
@@ -201,6 +219,7 @@ export function startAishub(opts: AishubOptions): AishubHandle {
       /* Rev875: poll exitoso → reset backoff a regime normal. */
       const wasInRl = backoff.getSnapshot(Date.now()).rateLimitBackoffActive;
       backoff.onSuccess();
+      opts.budget?.clearBlock();
       if (wasInRl) debug(`rate-limit backoff released after successful poll`);
       if (pollCount === 1) debug(`first poll OK — ${vessels.length} targets (RECORDS=${header.RECORDS})`);
       if (pollCount % 10 === 0) debug(`stats: poll #${pollCount} ${vessels.length} targets in ${lastPollDurationMs} ms (${msgAccepted} accepted total)`);
@@ -252,16 +271,30 @@ export function startAishub(opts: AishubOptions): AishubHandle {
     if (closed) return;
     if (pollTimer) clearTimeout(pollTimer);
     const now = Date.now();
-    const waitMs = backoff.nextDelay(now);
-    nextPollAtMs = now + waitMs;
+    let waitMs = backoff.nextDelay(now);
+    if (opts.budget) {
+      /* Rev949: a server-imposed pause is written down, so a restart keeps it. */
+      if (backoff.getSnapshot(now).rateLimitBackoffActive) opts.budget.block(now + waitMs);
+      waitMs = Math.max(waitMs, opts.budget.waitMs(now));
+    }
+    _scheduleAt(waitMs);
+  }
+
+  function _scheduleAt(waitMs: number): void {
+    if (closed) return;
+    if (pollTimer) clearTimeout(pollTimer);
+    nextPollAtMs = Date.now() + waitMs;
     pollTimer = setTimeout(() => { if (!closed) pollOnce(); }, waitMs);
   }
 
   function start() {
     if (pollTimer) return;
-    /* Primer poll con 5 s de retraso para no chocar con arranque de SK. */
-    pollTimer = setTimeout(() => { if (!closed) pollOnce(); }, 5_000);
-    nextPollAtMs = Date.now() + 5_000;
+    /* Primer poll con 5 s de retraso para no chocar con arranque de SK.
+       Rev949: and never before the budget allows (last request, caps,
+       server block), so a Signal K restart does not ask again at once. */
+    const first = Math.max(5_000, opts.budget ? opts.budget.waitMs(Date.now()) : 0);
+    pollTimer = setTimeout(() => { if (!closed) pollOnce(); }, first);
+    nextPollAtMs = Date.now() + first;
     debug(`aishub client started (poll every ${intervalMs} ms nominal, bbox=${JSON.stringify(currentBB)})`);
   }
 
@@ -293,6 +326,7 @@ export function startAishub(opts: AishubOptions): AishubHandle {
         intervalMs,
         rateLimitBackoffActive: snap.rateLimitBackoffActive,
         nextPollInMs: Math.max(0, nextPollAtMs - Date.now()),
+        budget: opts.budget ? opts.budget.snapshot(Date.now()) : null,
       };
     },
   };

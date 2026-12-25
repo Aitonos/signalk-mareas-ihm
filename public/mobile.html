@@ -13220,7 +13220,8 @@ function checkAisBorneoAlarm(targets){
         vhf:        {l:'AIS propio',  c:'#3aa856'},
         aisstream:  {l:'AISStream',   c:'#9ad'},
         aishub:     {l:'AISHub',      c:'#9ad'},
-        aisfriends: {l:'AISFriends',  c:'#9ad'}
+        aisfriends: {l:'AISFriends',  c:'#9ad'},
+        aiscatcher: {l:'AIS-catcher', c:'#9ad'}
       };
       var _srcArr=(a.target&&Array.isArray(a.target.sources))?a.target.sources:((a.target&&a.target.source)?[a.target.source]:[]);
       var srcBadge='';
@@ -13597,6 +13598,7 @@ function _aisHealthRefresh(){
       {name:'aisstream',data:d.aisstream},
       {name:'aishub',data:d.aishub},
       {name:'aisfriends',data:d.aisfriends},
+      {name:'aiscatcher',data:d.aiscatcher},
     ].filter(function(e){return e.data&&(e.data.tokenSetInProps||e.data.apiKeySetInProps||e.data.clientRunning||e.data.received);});
     if(engines.length===0){
       panel.style.display='none';
@@ -17392,6 +17394,14 @@ window.m_aisstreamStatsCheck = function(){
    Muestra polls hechos, último poll, targets aceptados, bbox y último
    error si lo hubiera. Rate limit 1/min → el primer poll aparece a los
    ~5 s del arranque; a partir de ahí uno cada 65 s. */
+/* Rev949: one line with the request budget (kept across restarts). */
+window.m_aisBudgetLine = function(b, isEn){
+  if (!b || !b.limits) return '';
+  var why = {interval:(isEn?'interval':'intervalo'), hour:(isEn?'hourly cap':'tope por hora'), day:(isEn?'daily cap':'tope diario'), blocked:(isEn?'server asked to wait':'el servidor pidió esperar')}[b.reason] || '';
+  var next = b.nextAllowedInMs > 0 ? (' · ' + (isEn?'next in ':'siguiente en ') + Math.ceil(b.nextAllowedInMs/60000) + ' min' + (why?(' ('+why+')'):'')) : '';
+  return '<div>🧮 ' + b.usedLastHour + '/' + b.limits.maxPerHour + ' ' + (isEn?'this hour':'esta hora')
+    + ' · ' + b.usedLastDay + '/' + b.limits.maxPerDay + ' ' + (isEn?'today (24 h)':'en 24 h') + next + '</div>';
+};
 window.m_aishubStatsCheck = function(){
   var host = document.getElementById('wopt-aishub-stats');
   if (!host) return;
@@ -17440,6 +17450,7 @@ window.m_aishubStatsCheck = function(){
         + dedupLine
         + '<div>📦 ' + j.targetsInDB + ' ' + (isEn?'targets in cache':'targets en cache') + ' · ' + (isEn?'last msg':'último msg') + ': ' + lastTxt + ' ' + (isEn?'ago':'atrás') + '</div>'
         + '<div>🌍 bbox: ' + bbTxt + ' · ' + (isEn?'interval':'intervalo') + ': ' + Math.round(j.intervalMs/1000) + ' s</div>'
+        + m_aisBudgetLine(j.budget, isEn)
         + errLine;
       /* Rev755: verde si adoptamos algo O si el VHF está deduplicando
          (buena señal: nuestro barco tiene AIS potente). Ámbar solo si
@@ -17507,6 +17518,47 @@ window.m_aisfriendsStatsCheck = function(){
         + dedupLine
         + '<div>📦 ' + j.targetsInDB + ' ' + (isEn?'targets in cache':'targets en cache') + ' · ' + (isEn?'last msg':'último msg') + ': ' + lastTxt + ' ' + (isEn?'ago':'atrás') + '</div>'
         + '<div>🌍 bbox: ' + bbTxt + ' · ' + (isEn?'interval':'intervalo') + ': ' + Math.round(j.intervalMs/1000) + ' s</div>'
+        + m_aisBudgetLine(j.budget, isEn)
+        + errLine;
+      host.style.color = (j.received > 0) ? '#3aa856' : '#ffb23f';
+    });
+};
+
+/* Rev949: diagnóstico del cliente aiscatcher.org. */
+window.m_aiscatcherStatsCheck = function(){
+  var host = document.getElementById('wopt-aiscatcher-stats');
+  if (!host) return;
+  host.textContent = '⏳ ' + ((_lang==='en')?'Loading…':'Cargando…');
+  fetch(A+'/aiscatcher/stats',{cache:'no-store'})
+    .then(function(r){ return r.ok ? r.json() : null; })
+    .catch(function(){ return null; })
+    .then(function(j){
+      if (!j){ host.textContent = '✗ ' + ((_lang==='en')?'Endpoint failed':'Endpoint falló'); host.style.color='#e53935'; return; }
+      if (!j.enabled){
+        host.innerHTML = '⚪ ' + ((_lang==='en')?'Disabled':'Desactivado') + ' (' + (j.reason||'?') + ')';
+        host.style.color = '#9aa';
+        return;
+      }
+      var isEn = (_lang==='en');
+      var lastAge = j.lastMsgMs ? Math.round((Date.now() - j.lastMsgMs)/1000) : null;
+      var lastTxt = lastAge != null ? (lastAge < 60 ? (lastAge+' s') : (Math.round(lastAge/60)+' min')) : '—';
+      var httpTxt = j.lastHttpStatus ? ('HTTP '+j.lastHttpStatus) : '—';
+      var left = (j.remainingThisHour != null) ? (' · ' + j.remainingThisHour + ' ' + (isEn?'calls left this hour':'consultas libres esta hora')) : '';
+      var errLine = '';
+      if (j.lastError && !j.connected){
+        errLine = '<div style="color:#e53935;margin-top:4px">✗ ' + (isEn?'Last error':'Último error') + ': <b>' + j.lastError + '</b></div>';
+        if (/401/.test(j.lastError)){
+          errLine += '<div style="color:#ffb23f;margin-top:2px;font-style:italic;line-height:1.5">💡 ' + (isEn
+              ? 'Key missing, wrong or not approved yet. Keys are reviewed weekly: aiscatcher.org/editstation → API.'
+              : 'Clave ausente, errónea o aún sin aprobar. Revisan las peticiones cada semana: aiscatcher.org/editstation → API.')
+              + '</div>';
+        }
+      }
+      host.innerHTML = ''
+        + '<div>' + (j.connected?'✓':'✗') + ' ' + httpTxt + ' · #' + j.pollCount + ' ' + (isEn?'requests':'consultas') + ' · ' + j.received + ' ' + (isEn?'rows':'filas') + left + '</div>'
+        + '<div>🔁 ' + (j.dedupVhf|0) + ' ' + (isEn?'by VHF':'por VHF') + ' · ' + (j.dedupOnline|0) + ' ' + (isEn?'by other online sources':'por otras fuentes online') + ' · <b style="color:#3aa856">' + (j.adopted|0) + ' ' + (isEn?'adopted':'adoptados') + '</b></div>'
+        + '<div>📦 ' + j.targetsInDB + ' ' + (isEn?'targets in cache':'targets en cache') + ' · ' + (isEn?'last answer':'última respuesta') + ': ' + lastTxt + ' ' + (isEn?'ago':'atrás') + '</div>'
+        + m_aisBudgetLine(j.budget, isEn)
         + errLine;
       host.style.color = (j.received > 0) ? '#3aa856' : '#ffb23f';
     });
@@ -19060,8 +19112,8 @@ window.m_wizardStep_aisFallback = function(body){
     + '<div style="max-width:820px;margin:0 auto">'
     +   '<div style="font-size:18px;color:#cfd8dc;line-height:1.55;margin-bottom:22px">'
     +     ((lang==='en')
-        ? 'Three independent online AIS sources — configure any combination. <b>aisstream.io</b> is a free real-time WebSocket feed; <b>aishub.net</b> and <b>aisfriends.com</b> are peer networks (you contribute your VHF, they give you the pool) polled once per minute each. Priority: VHF ▶ aisstream ▶ aishub / aisfriends (symmetric). Everything is republished to the SignalK <code>vessels.*</code> tree.'
-        : 'Tres fuentes AIS online independientes — puedes combinar como quieras. <b>aisstream.io</b> es un WebSocket real-time gratuito; <b>aishub.net</b> y <b>aisfriends.com</b> son redes peer-to-peer (tú compartes tu VHF, ellos te dan el pool) con polling 1 vez/minuto cada una. Prioridad: VHF ▶ aisstream ▶ aishub / aisfriends (simétrico). Todo se republica al árbol <code>vessels.*</code> de SignalK.')
+        ? 'Online AIS sources — configure any combination. <b>aishub.net</b>, <b>aisfriends.com</b> and <b>aiscatcher.org</b> are networks where you share your own receiver and get the pool back; you choose how often each is asked. <b>aisstream.io</b> closes on 31 December 2026. Priority: VHF ▶ aisstream ▶ aishub / aisfriends / aiscatcher (same tier). Everything is republished to the SignalK <code>vessels.*</code> tree.'
+        : 'Fuentes AIS online — puedes combinar como quieras. <b>aishub.net</b>, <b>aisfriends.com</b> y <b>aiscatcher.org</b> son redes en las que compartes tu receptor y te dan el conjunto a cambio; tú eliges cada cuánto se consulta cada una. <b>aisstream.io</b> cierra el 31 de diciembre de 2026. Prioridad: VHF ▶ aisstream ▶ aishub / aisfriends / aiscatcher (mismo nivel). Todo se republica al árbol <code>vessels.*</code> de SignalK.')
     +   '</div>'
     +   '<div id="m-wiz-ais-cfg">'
     +     '<div style="text-align:center;padding:20px;font-size:16px;color:#9ad;opacity:.8">⏳ '
@@ -19231,6 +19283,17 @@ window.m_wizPluginOptsRenderHtml = function(o, scope, hostId){
        (step "🚢 AIS por internet" del wizard). Menos ruido en Alertas
        móvil, que ahora es solo Telegram. */
   } else if (scope === 'aisstream'){
+    /* Rev949: request limits per service. Counted on the boat and kept
+       across restarts, so a Signal K restart never asks again early. */
+    var aisLimits = function(svc, defIv, minIv, rule){
+      return '<label style="'+lbl+'">'+(isEn?'Minutes between requests':'Minutos entre consultas')+'</label>'
+        + '<input id="wopt-'+svc+'IntervalMin" type="number" min="'+minIv+'" step="1" style="'+inpBase+'" placeholder="'+defIv+'" value="'+esc(o[svc+'IntervalMin']||'')+'">'
+        + '<label style="'+lbl+'">'+(isEn?'Most requests a day':'Máximo de consultas al día')+'</label>'
+        + '<input id="wopt-'+svc+'MaxPerDay" type="number" min="1" step="10" style="'+inpBase+'" placeholder="'+(isEn?'no extra cap':'sin tope extra')+'" value="'+esc(o[svc+'MaxPerDay']||'')+'">'
+        + '<div style="'+hint+'">'+(isEn
+            ? ('Empty = every '+defIv+' min, and a day holds whatever the interval gives. '+rule+' The count is kept on the boat, so restarting Signal K never asks early, and a pause the server asks for is kept too.')
+            : ('Vacío = cada '+defIv+' min, y al día lo que dé ese intervalo. '+rule+' La cuenta se guarda en el barco: reiniciar Signal K nunca adelanta una consulta, y una pausa pedida por el servidor también se respeta.'))+'</div>';
+    };
     /* Rev739/741 (feedback Carlos "motor AIS gratuito via online, avisa
        que el API está en evolución y puede variar; sacar UI a otra
        pestaña"): step propio para el fallback AIS por internet. */
@@ -19238,8 +19301,8 @@ window.m_wizPluginOptsRenderHtml = function(o, scope, hostId){
     html += '<div style="'+h3+'">🚢 '+(isEn?'aisstream.io — free online AIS':'aisstream.io — AIS online gratuito')+'</div>';
     html += '<div style="padding:10px 12px;margin-bottom:10px;background:rgba(255,178,63,.12);border:1px solid rgba(255,178,63,.4);border-radius:8px;font-size:13px;color:#ffd18a;line-height:1.4">⚠ '
          + (isEn
-            ? '<b>Beta service — API in evolution and may change without notice.</b> No SLA is provided by aisstream.io. Use as a complement to your own AIS receiver, not as a critical safety source.'
-            : '<b>Servicio en beta — API en evolución y puede variar sin aviso.</b> aisstream.io no ofrece SLA. Úsalo como complemento a tu propio receptor AIS, no como fuente crítica de seguridad.')
+            ? '<b>aisstream.io ends its free stream on 31 December 2026.</b> Existing keys stop working then, and it no longer gives out new ones. The plugin stops using it from 1 January 2027. aiscatcher.org, below, takes its place.'
+            : '<b>aisstream.io cierra su servicio gratuito el 31 de diciembre de 2026.</b> Las claves dejarán de funcionar y ya no da claves nuevas. El plugin deja de usarlo el 1 de enero de 2027. Lo sustituye aiscatcher.org, más abajo.')
          + '</div>';
     html += '<div style="'+hint+';margin-bottom:8px">'+(isEn
       ? 'Free crowd-sourced AIS feed. Requires a personal API key (no cost). Use it if you have no VHF AIS receiver, or to extend coverage. Targets from your VHF always take priority (dedup within 60 s).'
@@ -19285,6 +19348,7 @@ window.m_wizPluginOptsRenderHtml = function(o, scope, hostId){
     html += '<label style="'+lbl+'">'+(isEn?'API username (key)':'Username API (key)')+'</label>';
     html += '<input id="wopt-aishubApiKey" type="text" style="'+inpBase+'" placeholder="AH_XXXX_XXXXXXXX" value="'+esc(o.aishubApiKey||'')+'" autocomplete="off">';
     html += '<div style="'+hint+'">'+(o.aishubApiKeySet ? (isEn?'✓ Key stored (edit to change)':'✓ Key guardada (edita para cambiar)') : (isEn?'No key stored — aishub disabled':'Sin key — aishub desactivado'))+'</div>';
+    html += aisLimits('aishub', 2, 1, isEn?'AISHub allows one a minute.':'AISHub permite una por minuto.');
     html += '<div style="margin-top:12px">'
          +   '<button onclick="m_aishubStatsCheck()" style="background:rgba(154,170,221,.15);color:#9ad;border:1px solid rgba(154,170,221,.4);padding:10px 18px;font-size:14px;font-weight:700;border-radius:8px;cursor:pointer">📊 '+(isEn?'Check aishub status':'Comprobar estado')+'</button>'
          +   '<div id="wopt-aishub-stats" style="margin-top:8px;font-size:13px;color:#cfd8dc;font-family:ui-monospace,Consolas,monospace;min-height:18px"></div>'
@@ -19316,9 +19380,38 @@ window.m_wizPluginOptsRenderHtml = function(o, scope, hostId){
     html += '<label style="'+lbl+'">'+(isEn?'Bearer token':'Token Bearer')+'</label>';
     html += '<input id="wopt-aisfriendsToken" type="text" style="'+inpBase+'" placeholder="eyJhbGci..." value="'+esc(o.aisfriendsToken||'')+'" autocomplete="off">';
     html += '<div style="'+hint+'">'+(o.aisfriendsTokenSet ? (isEn?'✓ Token stored (edit to change)':'✓ Token guardado (edita para cambiar)') : (isEn?'No token stored — aisfriends disabled':'Sin token — aisfriends desactivado'))+'</div>';
+    html += aisLimits('aisfriends', 2, 1, isEn?'AIS Friends allows one a minute.':'AIS Friends permite una por minuto.');
     html += '<div style="margin-top:12px">'
          +   '<button onclick="m_aisfriendsStatsCheck()" style="background:rgba(154,170,221,.15);color:#9ad;border:1px solid rgba(154,170,221,.4);padding:10px 18px;font-size:14px;font-weight:700;border-radius:8px;cursor:pointer">📊 '+(isEn?'Check aisfriends status':'Comprobar estado')+'</button>'
          +   '<div id="wopt-aisfriends-stats" style="margin-top:8px;font-size:13px;color:#cfd8dc;font-family:ui-monospace,Consolas,monospace;min-height:18px"></div>'
+         + '</div>';
+    html += '</div>';
+    /* Rev949 (Carlos 2026-12-24): fourth card, the AIS-catcher community
+       API. Same give-to-get model: a station that feeds the map gets a key. */
+    html += '<div style="'+sec+'">';
+    html += '<div style="'+h3+'">📡 '+(isEn?'aiscatcher.org — community API':'aiscatcher.org — API de la comunidad')+'</div>';
+    html += '<div style="padding:10px 12px;margin-bottom:10px;background:rgba(255,178,63,.12);border:1px solid rgba(255,178,63,.4);border-radius:8px;font-size:13px;color:#ffd18a;line-height:1.4">⚠ '
+         + (isEn
+            ? '<b>For stations that feed the map:</b> run AIS-catcher with sharing on for two weeks, then ask for a key. Positions come from volunteer stations and are <b>not suitable for navigation</b>. Data: AIS-catcher community. Limit: 30 requests an hour per key (each 100 ships count as one).'
+            : '<b>Para estaciones que alimentan el mapa:</b> AIS-catcher con la compartición activada durante dos semanas, y luego se pide la clave. Las posiciones vienen de estaciones voluntarias y <b>no valen para navegar</b>. Datos: comunidad AIS-catcher. Límite: 30 consultas por hora por clave (cada 100 barcos cuentan como una).')
+         + '</div>';
+    html += '<div style="'+hint+';margin-bottom:8px">'+(isEn
+      ? 'Same tier as aishub and aisfriends: cedes to VHF (60 s) and to any other online source seen in the last 120 s. After a first full listing it only asks for the changes.'
+      : 'Mismo nivel que aishub y aisfriends: cede ante el VHF (60 s) y ante cualquier otra fuente online vista en los últimos 120 s. Tras una primera lista completa solo pide los cambios.')+'</div>';
+    html += '<div style="'+hint+';margin-bottom:12px">'
+         + (isEn ? '1. Register your station and share: ' : '1. Registra tu estación y comparte: ')
+         + '<a href="https://aiscatcher.org/addstation" target="_blank" rel="noopener" style="color:var(--org)">aiscatcher.org/addstation</a>'
+         + '<br>' + (isEn ? '2. After two weeks: Edit your station → API → Request key (reviewed weekly). Paste it below.' : '2. A las dos semanas: Edit your station → API → Request key (lo revisan cada semana). Pégala abajo.')
+         + '<br>' + (isEn ? '3. API docs: ' : '3. Documentación API: ')
+         + '<a href="https://aiscatcher.org/community-api" target="_blank" rel="noopener" style="color:var(--org)">aiscatcher.org/community-api</a>'
+         + '</div>';
+    html += '<label style="'+lbl+'">'+(isEn?'API key':'Clave API')+'</label>';
+    html += '<input id="wopt-aiscatcherApiKey" type="text" style="'+inpBase+'" placeholder="" value="'+esc(o.aiscatcherApiKey||'')+'" autocomplete="off">';
+    html += '<div style="'+hint+'">'+(o.aiscatcherApiKeySet ? (isEn?'✓ Key stored (edit to change)':'✓ Clave guardada (edita para cambiar)') : (isEn?'No key stored — aiscatcher disabled':'Sin clave — aiscatcher desactivado'))+'</div>';
+    html += aisLimits('aiscatcher', 5, 2, isEn?'aiscatcher.org allows 30 an hour; the plugin keeps to 25.':'aiscatcher.org permite 30 por hora; el plugin se queda en 25.');
+    html += '<div style="margin-top:12px">'
+         +   '<button onclick="m_aiscatcherStatsCheck()" style="background:rgba(154,170,221,.15);color:#9ad;border:1px solid rgba(154,170,221,.4);padding:10px 18px;font-size:14px;font-weight:700;border-radius:8px;cursor:pointer">📊 '+(isEn?'Check aiscatcher status':'Comprobar estado')+'</button>'
+         +   '<div id="wopt-aiscatcher-stats" style="margin-top:8px;font-size:13px;color:#cfd8dc;font-family:ui-monospace,Consolas,monospace;min-height:18px"></div>'
          + '</div>';
     html += '</div>';
   } else if (scope === 'imu'){
@@ -19419,6 +19512,12 @@ window.m_wizPluginOptsSave = function(scope, hostId){
     payload.aisstreamToken   = gv('wopt-aisstreamToken');
     payload.aishubApiKey     = gv('wopt-aishubApiKey');
     payload.aisfriendsToken  = gv('wopt-aisfriendsToken');
+    /* Rev949: aiscatcher key + request limits. */
+    payload.aiscatcherApiKey = gv('wopt-aiscatcherApiKey');
+    ['aishub','aisfriends','aiscatcher'].forEach(function(svc){
+      payload[svc+'IntervalMin'] = gv('wopt-'+svc+'IntervalMin');
+      payload[svc+'MaxPerDay']   = gv('wopt-'+svc+'MaxPerDay');
+    });
   } else if (scope === 'imu'){
     payload.pypilotEnabled       = gc('wopt-pypilotEnabled');
     payload.pypilotHost          = gv('wopt-pypilotHost');

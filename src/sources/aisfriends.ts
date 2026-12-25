@@ -29,6 +29,7 @@
  */
 
 import { BackoffScheduler } from "../util/backoffScheduler.js";
+import { retryAfterMs, type RequestBudget } from "../util/requestBudget.js";
 
 export interface AisfriendsTargetUpdate {
   mmsi: string;
@@ -53,6 +54,8 @@ export interface AisfriendsOptions {
   onError?: (msg: string) => void;
   boundingBox: [[number, number], [number, number]];
   pollIntervalMs?: number;
+  /** Rev949: request budget kept on disk (interval, hour and day caps, server block). */
+  budget?: RequestBudget;
 }
 
 interface AisfriendsHandle {
@@ -74,6 +77,8 @@ interface AisfriendsHandle {
     /* Rev865 (issue #40): visibilidad del backoff. */
     rateLimitBackoffActive: boolean;
     nextPollInMs: number;
+    /** Rev949: request budget (null when none is set). */
+    budget: import("../util/requestBudget.js").BudgetSnapshot | null;
   };
 }
 
@@ -131,10 +136,14 @@ export function startAisfriends(opts: AisfriendsOptions): AisfriendsHandle {
 
   async function pollOnce() {
     if (closed || inFlight) return;
+    /* Rev949: the budget (kept across restarts) decides whether a request may go now. */
+    const holdMs = opts.budget ? opts.budget.waitMs(Date.now()) : 0;
+    if (holdMs > 0) { _scheduleAt(holdMs); return; }
     inFlight = true;
     const t0 = Date.now();
     lastPollMs = t0;
     pollCount++;
+    opts.budget?.record(t0);
     try {
       const url = bboxUrl();
       const ctrl = new AbortController();
@@ -172,6 +181,9 @@ export function startAisfriends(opts: AisfriendsOptions): AisfriendsHandle {
         if (res.status === 429 || res.status === 403 || res.status === 401 || res.status === 503 || res.status >= 500) {
           backoff.onRateLimit();
           debug(`entering rate-limit backoff (HTTP ${res.status})`);
+          /* Rev949: honour Retry-After when the server sends one. */
+          const ra = retryAfterMs(res.headers.get("retry-after"));
+          if (ra != null && opts.budget) opts.budget.block(Date.now() + ra);
         } else {
           backoff.onTransientError();
         }
@@ -200,6 +212,7 @@ export function startAisfriends(opts: AisfriendsOptions): AisfriendsHandle {
       /* Rev875: poll exitoso → reset backoff. */
       const wasInRl = backoff.getSnapshot(Date.now()).rateLimitBackoffActive;
       backoff.onSuccess();
+      opts.budget?.clearBlock();
       if (wasInRl) debug(`rate-limit backoff released after successful poll`);
       if (pollCount === 1) debug(`first poll OK — ${parsed.length} targets`);
       if (pollCount % 10 === 0) debug(`stats: poll #${pollCount} ${parsed.length} targets in ${lastPollDurationMs} ms (${msgAccepted} accepted total)`);
@@ -255,15 +268,29 @@ export function startAisfriends(opts: AisfriendsOptions): AisfriendsHandle {
     if (closed) return;
     if (pollTimer) clearTimeout(pollTimer);
     const now = Date.now();
-    const waitMs = backoff.nextDelay(now);
-    nextPollAtMs = now + waitMs;
+    let waitMs = backoff.nextDelay(now);
+    if (opts.budget) {
+      /* Rev949: a server-imposed pause is written down, so a restart keeps it. */
+      if (backoff.getSnapshot(now).rateLimitBackoffActive) opts.budget.block(now + waitMs);
+      waitMs = Math.max(waitMs, opts.budget.waitMs(now));
+    }
+    _scheduleAt(waitMs);
+  }
+
+  function _scheduleAt(waitMs: number): void {
+    if (closed) return;
+    if (pollTimer) clearTimeout(pollTimer);
+    nextPollAtMs = Date.now() + waitMs;
     pollTimer = setTimeout(() => { if (!closed) pollOnce(); }, waitMs);
   }
 
   function start() {
     if (pollTimer) return;
-    pollTimer = setTimeout(() => { if (!closed) pollOnce(); }, 6_000);
-    nextPollAtMs = Date.now() + 6_000;
+    /* Rev949: never before the budget allows (last request, caps, server
+       block), so a Signal K restart does not ask again at once. */
+    const first = Math.max(6_000, opts.budget ? opts.budget.waitMs(Date.now()) : 0);
+    pollTimer = setTimeout(() => { if (!closed) pollOnce(); }, first);
+    nextPollAtMs = Date.now() + first;
     debug(`aisfriends client started (poll every ${intervalMs} ms nominal, bbox=${JSON.stringify(currentBB)})`);
   }
 
@@ -292,6 +319,7 @@ export function startAisfriends(opts: AisfriendsOptions): AisfriendsHandle {
         lastHttpStatus,
         rateLimitBackoffActive: snap.rateLimitBackoffActive,
         nextPollInMs: Math.max(0, nextPollAtMs - Date.now()),
+        budget: opts.budget ? opts.budget.snapshot(Date.now()) : null,
       };
     },
   };

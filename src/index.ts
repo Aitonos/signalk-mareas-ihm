@@ -19,6 +19,7 @@
 
 import { Context, Delta, Path, Plugin, Position, Timestamp } from "@signalk/server-api";
 import path from "path";
+import { BudgetStore, RequestBudget } from "./util/requestBudget.js";
 import fs from "fs";
 import os from "os";
 import https from "https";
@@ -132,7 +133,7 @@ function isPositionValue(v: unknown): v is PositionValue {
 // timestamp + git hash so we can verify exactly which build is running on the Pi
 // without ambiguity. ("¿Qué versión tengo deployada?" → /api/paths or landing.)
 const PLUGIN_VERSION: string = (esmRequire("../package.json") as { version: string }).version;
-const PLUGIN_REVISION = "Rev946";
+const PLUGIN_REVISION = "Rev949";
 
 // Rev478 (C-17): schemaVersion=2. Introduce bloque `grounding` (FSM Physics/
 // Config/Notification de Rev477) y `gpsAgeMs` (C-12). Frontend cacheado con
@@ -1113,9 +1114,44 @@ let _aishubStartIfConfigured: ((opts: any) => Promise<void>) | null = null;
 // Bearer token + calidad de contribución (7d/10 vessels/90% uptime,
 // TOS de aisfriends). Dedupe simétrica con aishub — el primero que
 // llegue gana, el otro cede si el MMSI está fresco (<120 s).
+/** Rev949: aisstream.io's free stream ends on 31 Dec 2026. */
+const AISSTREAM_END_MS = Date.UTC(2027, 0, 1);
 let _aisfriendsHandle: any = null;
 let _aisfriendsBoundingBoxTimer: any = null;
 let _aisfriendsStartIfConfigured: ((opts: any) => Promise<void>) | null = null;
+// Rev949: fourth online source, the AIS-catcher community API (key per
+// feeding station). Same tier as aishub / aisfriends.
+let _aiscatcherHandle: any = null;
+let _aiscatcherBoundingBoxTimer: any = null;
+let _aiscatcherStartIfConfigured: ((opts: any) => Promise<void>) | null = null;
+/* Rev949: request budgets of the online AIS services, kept on disk so a
+   Signal K restart neither asks again at once nor forgets a server block. */
+let _aisBudgetStore: BudgetStore | null = null;
+const _AIS_BUDGET_DEFAULTS: Record<"aishub" | "aisfriends" | "aiscatcher", { intervalMin: number; minIntervalMin: number; hardPerHour: number }> = {
+  // AISHub and AIS Friends allow one request a minute; every 2 min halves the load.
+  aishub:     { intervalMin: 2, minIntervalMin: 1, hardPerHour: 60 },
+  aisfriends: { intervalMin: 2, minIntervalMin: 1, hardPerHour: 60 },
+  // aiscatcher.org: 30 calls an hour per key (a page of 100 rows = 1 call); keep 5 spare.
+  aiscatcher: { intervalMin: 5, minIntervalMin: 2, hardPerHour: 25 },
+};
+function _aisBudgetFor(name: "aishub" | "aisfriends" | "aiscatcher", opts: any): { budget: RequestBudget | undefined; intervalMs: number } {
+  const d = _AIS_BUDGET_DEFAULTS[name];
+  const ivRaw = Number(opts?.[name + "IntervalMin"]);
+  const iv = Math.max(d.minIntervalMin, Number.isFinite(ivRaw) && ivRaw > 0 ? ivRaw : d.intervalMin);
+  /* Rev949 (24 h on the boat, 2026-12-25): with no daily cap set, the day
+     holds what the interval gives (plus 20 % for the extra pages of an
+     aiscatcher listing). A fixed default of 600 under a 2 min interval
+     (720 a day) left both sources silent for 4 h every day. */
+  const dayRaw = Number(opts?.[name + "MaxPerDay"]);
+  const dayFromInterval = Math.ceil((24 * 60) / iv * (name === "aiscatcher" ? 1.2 : 1));
+  const perDay = Math.max(1, Math.round(Number.isFinite(dayRaw) && dayRaw > 0 ? dayRaw : dayFromInterval));
+  const intervalMs = Math.round(iv * 60_000);
+  const perHour = Math.min(d.hardPerHour, name === "aiscatcher" ? d.hardPerHour : Math.ceil(60 / iv));
+  const budget = _aisBudgetStore
+    ? new RequestBudget(name, { minIntervalMs: intervalMs, maxPerHour: perHour, maxPerDay: perDay }, _aisBudgetStore)
+    : undefined;
+  return { budget, intervalMs };
+}
 async function _loadSkPathsConfig(cache: any): Promise<Record<string, boolean>> {
   if (_skPathsConfigCache) return _skPathsConfigCache;
   try {
@@ -1639,6 +1675,11 @@ export default function (app: SignalKApp): Plugin {
       try { _aisfriendsHandle?.close(); } catch { /* defensive */ }
       _aisfriendsHandle = null;
       if (_aisfriendsBoundingBoxTimer) { clearInterval(_aisfriendsBoundingBoxTimer); _aisfriendsBoundingBoxTimer = null; }
+      // Rev949: parar el cliente aiscatcher y guardar los contadores de peticiones.
+      try { _aiscatcherHandle?.close(); } catch { /* defensive */ }
+      _aiscatcherHandle = null;
+      if (_aiscatcherBoundingBoxTimer) { clearInterval(_aiscatcherBoundingBoxTimer); _aiscatcherBoundingBoxTimer = null; }
+      try { _aisBudgetStore?.flush(); } catch { /* defensive */ }
       // Rev113: parar el sampling rodante de wave detection.
       try { _waveStopSamplingOuter(); } catch { /* defensive */ }
       // Rev123: parar el sampler de historial 15-min.
@@ -1908,6 +1949,7 @@ export default function (app: SignalKApp): Plugin {
         if (_aisstreamHandle) handles.push({ name: "aisstream", getStats: _aisstreamHandle.getStats });
         if (_aishubHandle)    handles.push({ name: "aishub",    getStats: _aishubHandle.getStats });
         if (_aisfriendsHandle)handles.push({ name: "aisfriends",getStats: _aisfriendsHandle.getStats });
+        if (_aiscatcherHandle)handles.push({ name: "aiscatcher",getStats: _aiscatcherHandle.getStats });
         const aisDegraded: string[] = [];
         for (const h of handles) {
           try {
@@ -2215,6 +2257,13 @@ export default function (app: SignalKApp): Plugin {
         console.log(`[IHM-AISSTREAM] token vacío → cliente aisstream desactivado`);
         return;
       }
+      /* Rev949: aisstream.io ends its free stream on 31 Dec 2026 ("existing
+         API keys will stop working", aisstream.io/documentation, read
+         2026-12-24). From then on, do not knock on a closed door. */
+      if (Date.now() >= AISSTREAM_END_MS) {
+        console.log(`[IHM-AISSTREAM] aisstream.io closed on 31 Dec 2026 → client not started`);
+        return;
+      }
       try {
         const mod = await import("./sources/aisstream.js");
         const bboxFromGps = (): [[number, number], [number, number]] => {
@@ -2266,6 +2315,8 @@ export default function (app: SignalKApp): Plugin {
     };
     // Arranque inicial al start del plugin.
     _aisstreamStartIfConfigured(props);
+    // Rev949: request counters of the online AIS services, kept on disk.
+    if (!_aisBudgetStore) _aisBudgetStore = new BudgetStore(path.join(app.getDataDirPath(), "ihm", "ais-online-budget.json"));
     /* Rev754: cliente aishub — polling HTTP 1/min. Opt-in con API key
        personal del usuario (cada usuario obtiene la suya al contribuir
        su feed en aishub.net → JOIN US). Ver src/sources/aishub.ts. */
@@ -2302,9 +2353,12 @@ export default function (app: SignalKApp): Plugin {
             [lat + halfDeg, lng + halfDeg],
           ];
         };
+        const aishubLimits = _aisBudgetFor("aishub", opts);
         _aishubHandle = mod.startAishub({
           apiKey: aishubApiKey,
           boundingBox: bboxFromGps(),
+          pollIntervalMs: aishubLimits.intervalMs,
+          budget: aishubLimits.budget,
           onDebug: (m) => console.log(`[IHM-AISHUB] ${m}`),
           onError: (m) => console.log(`[IHM-AISHUB] err: ${m}`),
           onUpdate: (u: any) => {
@@ -2355,9 +2409,12 @@ export default function (app: SignalKApp): Plugin {
             [lat + halfDeg, lng + halfDeg],
           ];
         };
+        const aisfriendsLimits = _aisBudgetFor("aisfriends", opts);
         _aisfriendsHandle = mod.startAisfriends({
           token: aisfriendsToken,
           boundingBox: bboxFromGps(),
+          pollIntervalMs: aisfriendsLimits.intervalMs,
+          budget: aisfriendsLimits.budget,
           onDebug: (m) => console.log(`[IHM-AISFRIENDS] ${m}`),
           onError: (m) => console.log(`[IHM-AISFRIENDS] err: ${m}`),
           onUpdate: (u: any) => {
@@ -2373,6 +2430,49 @@ export default function (app: SignalKApp): Plugin {
       }
     };
     _aisfriendsStartIfConfigured(props);
+    /* Rev949: cliente aiscatcher.org (Community API). Key per feeding
+       station; see src/sources/aiscatcher.ts for the terms and limits. */
+    _aiscatcherStartIfConfigured = async (opts: any) => {
+      const aiscatcherApiKey = String(opts?.aiscatcherApiKey || "").trim();
+      try { _aiscatcherHandle?.close(); } catch { /* defensive */ }
+      _aiscatcherHandle = null;
+      if (_aiscatcherBoundingBoxTimer) { clearInterval(_aiscatcherBoundingBoxTimer); _aiscatcherBoundingBoxTimer = null; }
+      if (!aiscatcherApiKey) {
+        console.log(`[IHM-AISCATCHER] apiKey vacío → cliente aiscatcher desactivado`);
+        return;
+      }
+      try {
+        const mod = await import("./sources/aiscatcher.js");
+        const bboxFromGps = (): [[number, number], [number, number]] => {
+          let lat = 43.0, lng = -8.0;
+          try {
+            const pos = app.getSelfPath("navigation.position");
+            const gLat = (pos as any)?.value?.latitude ?? (pos as any)?.latitude;
+            const gLng = (pos as any)?.value?.longitude ?? (pos as any)?.longitude;
+            if (typeof gLat === "number" && typeof gLng === "number") { lat = gLat; lng = gLng; }
+          } catch { /* fallback */ }
+          const halfDeg = 1.0; // same radius as the other online sources (Rev757)
+          return [[lat - halfDeg, lng - halfDeg], [lat + halfDeg, lng + halfDeg]];
+        };
+        const limits = _aisBudgetFor("aiscatcher", opts);
+        _aiscatcherHandle = mod.startAiscatcher({
+          apiKey: aiscatcherApiKey,
+          boundingBox: bboxFromGps(),
+          pollIntervalMs: limits.intervalMs,
+          budget: limits.budget,
+          onDebug: (m) => console.log(`[IHM-AISCATCHER] ${m}`),
+          onError: (m) => console.log(`[IHM-AISCATCHER] err: ${m}`),
+          onUpdate: (u: any) => { (globalThis as any)._aiscatcherMergeUpdateFn?.(u); },
+        });
+        _aiscatcherBoundingBoxTimer = setInterval(() => {
+          try { _aiscatcherHandle?.updateBoundingBox(bboxFromGps()); } catch { /* defensive */ }
+        }, 30 * 60_000);
+        console.log(`[IHM-AISCATCHER] cliente arrancado (apiKey len=${aiscatcherApiKey.length})`);
+      } catch (e: any) {
+        console.log(`[IHM-AISCATCHER] arranque fallido: ${e?.message ?? e}`);
+      }
+    };
+    _aiscatcherStartIfConfigured(props);
     await _refreshCurrentLang(props);
     _loadExtTileProvider(props);
     _telegramBotToken = String((props as any)?.telegramBotToken || "").trim();
@@ -4583,6 +4683,24 @@ try {
         };
       } catch { bag.aisstream = null; }
 
+      /* Rev949: the AIS health panel also lists the polled sources (until
+         now only aisstream reached it), with their request budget. */
+      for (const [name, h] of [["aishub", _aishubHandle], ["aisfriends", _aisfriendsHandle], ["aiscatcher", _aiscatcherHandle]] as Array<[string, any]>) {
+        try {
+          const st = h?.getStats?.() ?? null;
+          bag[name] = h ? {
+            clientRunning: true,
+            connected: st?.connected ?? false,
+            received: st?.received ?? 0,
+            lastMsgAgeMs: st?.lastMsgMs ? (now - st.lastMsgMs) : null,
+            lastError: st?.lastError ?? null,
+            lastHttpStatus: st?.lastHttpStatus ?? null,
+            rateLimitBackoffActive: !!st?.rateLimitBackoffActive,
+            budget: st?.budget ?? null,
+          } : null;
+        } catch { bag[name] = null; }
+      }
+
       // PIN sessions info (nº de PINs y sesiones, SIN los hashes ni los alias
       // completos — solo iniciales).
       try {
@@ -5325,6 +5443,11 @@ try {
       // peer-to-peer (contribuir para consumir). 1 req/min. Dedupe
       // simétrica con aishub.
       "aisfriendsToken",
+      // Rev949: aiscatcher.org Community API key + request limits per service.
+      "aiscatcherApiKey",
+      "aishubIntervalMin", "aishubMaxPerDay",
+      "aisfriendsIntervalMin", "aisfriendsMaxPerDay",
+      "aiscatcherIntervalMin", "aiscatcherMaxPerDay",
       /* Rev750: modo de publicación en /signalk/v2/api/resources/tides.
          "auto" (default): cede si hay otro provider enabled.
          "always": fuerza el nuestro (sobreescribe otros).
@@ -5415,6 +5538,31 @@ try {
       } catch (e: any) { res.status(500).json({ error: String(e?.message ?? e) }); }
     });
 
+    /* Rev949: diagnóstico del cliente aiscatcher.org. */
+    expressApp.get("/signalk-mareas-ihm/api/aiscatcher/stats", (_req: any, res: any) => {
+      res.set("Cache-Control", "no-store");
+      try {
+        if (!_aiscatcherHandle) {
+          return res.json({ enabled: false, reason: "no key or client not started" });
+        }
+        const stats = _aiscatcherHandle.getStats();
+        let count = 0;
+        try {
+          for (const e of Object.values(_aisKnownDB) as any[]) {
+            if (e && e.source === "aiscatcher") count++;
+          }
+        } catch { /* defensive */ }
+        res.json({
+          enabled: true,
+          ...stats,
+          targetsInDB: count,
+          dedupVhf: _aiscatcherDedupVhf,
+          dedupOnline: _aiscatcherDedupOnline,
+          adopted: _aiscatcherAdopted,
+        });
+      } catch (e: any) { res.status(500).json({ error: String(e?.message ?? e) }); }
+    });
+
     /* Rev750 (feedback Carlos "detector de data + elegir fuente en
        config"): lista los otros plugins tide provider disponibles y
        muestra qué decisión tomará el runtime según el modo actual. */
@@ -5451,8 +5599,8 @@ try {
             // Rev754: key aishub secreta — mismo tratamiento.
             out[k] = cfg[k] ? _maskSecret(String(cfg[k])) : "";
             out[k + "Set"] = !!cfg[k];
-          } else if (k === "aisfriendsToken") {
-            // Rev756: Bearer token aisfriends secreto — mismo tratamiento.
+          } else if (k === "aisfriendsToken" || k === "aiscatcherApiKey") {
+            // Rev756 / Rev949: secretos — mismo tratamiento.
             out[k] = cfg[k] ? _maskSecret(String(cfg[k])) : "";
             out[k + "Set"] = !!cfg[k];
           } else {
@@ -5494,8 +5642,8 @@ try {
           } else if (k === "aishubApiKey" && typeof v === "string" && v.includes("•")) {
             // Rev754: key aishub enmascarada — no pisar.
             continue;
-          } else if (k === "aisfriendsToken" && typeof v === "string" && v.includes("•")) {
-            // Rev756: token aisfriends enmascarado — no pisar.
+          } else if ((k === "aisfriendsToken" || k === "aiscatcherApiKey") && typeof v === "string" && v.includes("•")) {
+            // Rev756 / Rev949: secreto enmascarado — no pisar.
             continue;
           } else {
             cur[k] = typeof v === "string" ? v : (v == null ? "" : String(v));
@@ -5520,6 +5668,19 @@ try {
             // Rev756: mismo patrón para aisfriends.
             if (applied.includes("aisfriendsToken") && _aisfriendsStartIfConfigured) {
               _aisfriendsStartIfConfigured(cur).catch(() => { /* logged in helper */ });
+            }
+            /* Rev949: aiscatcher key, and the request limits of each
+               service, apply at once. The budgets live on disk, so the
+               restarted client still waits for its turn. */
+            const touched = (svc: string) => applied.some((k) => k === svc + "IntervalMin" || k === svc + "MaxPerDay");
+            if (applied.includes("aiscatcherApiKey") || touched("aiscatcher")) {
+              _aiscatcherStartIfConfigured?.(cur).catch(() => { /* logged in helper */ });
+            }
+            if (!applied.includes("aishubApiKey") && touched("aishub")) {
+              _aishubStartIfConfigured?.(cur).catch(() => { /* logged in helper */ });
+            }
+            if (!applied.includes("aisfriendsToken") && touched("aisfriends")) {
+              _aisfriendsStartIfConfigured?.(cur).catch(() => { /* logged in helper */ });
             }
             // Receta de proveedor de teselas externo: recargar en caliente e
             // invalidar el cache de token por si cambió el proveedor.
@@ -6536,7 +6697,7 @@ type AisKnownEntry = {
   // "aishub" = pool crowd-sourced polling 1/min — cede a VHF y aisstream.
   // "aisfriends" = pool contributor-only polling 1/min — mismo tier que aishub.
   // null / undefined = origen desconocido (targets pre-Rev738 en cache).
-  source?: "vhf" | "aisstream" | "aishub" | "aisfriends" | null;
+  source?: "vhf" | "aisstream" | "aishub" | "aisfriends" | "aiscatcher" | null;
 };
 const _AIS_DB_TTL_MS = 72 * 60 * 60 * 1000;   // 72h para datos ESTATICOS
 const _AIS_LAST_POS_TTL_MS = 5 * 60 * 1000;   // 5 min para posicion (target sigue visible si se cae del feed)
@@ -6687,7 +6848,7 @@ interface _AisstreamMergePayload {
    cercana). Si no hay VHF → badges de todos los canales online que hayan
    visto el MMSI en los últimos 120s. Registramos aquí SIEMPRE que un
    canal ve el MMSI, aunque el dedupe le impida escribir en _aisKnownDB. */
-type _AisOnlineSource = "aisstream" | "aishub" | "aisfriends";
+type _AisOnlineSource = "aisstream" | "aishub" | "aisfriends" | "aiscatcher";
 const _AIS_ONLINE_FRESH_MS = 120_000;
 const _aisOnlineSeen: Map<string, Map<_AisOnlineSource, number>> = new Map();
 function _aisMarkOnlineSeen(mmsi: string, source: _AisOnlineSource): void {
@@ -6910,6 +7071,11 @@ function _aishubMergeUpdate(u: _AisstreamMergePayload): void {
     _aishubDedupVhf++; // reuse counter (no worth a new one — visibility is same tier)
     return;
   }
+  // Rev949: same tier as aiscatcher.
+  if (cur && cur.source === "aiscatcher" && cur.lastPosMs && (nowMs - cur.lastPosMs) < AISFRIENDS_FRESH_MS) {
+    _aishubDedupVhf++;
+    return;
+  }
   _aishubAdopted++;
   const merged: AisKnownEntry = {
     mmsi: u.mmsi,
@@ -6968,6 +7134,11 @@ function _aisfriendsMergeUpdate(u: _AisstreamMergePayload): void {
     _aisfriendsDedupAishub++;
     return;
   }
+  // Rev949: same tier as aiscatcher.
+  if (cur && cur.source === "aiscatcher" && cur.lastPosMs && (nowMs - cur.lastPosMs) < AISHUB_FRESH_MS) {
+    _aisfriendsDedupAishub++;
+    return;
+  }
   _aisfriendsAdopted++;
   const merged: AisKnownEntry = {
     mmsi: u.mmsi,
@@ -6993,6 +7164,54 @@ function _aisfriendsMergeUpdate(u: _AisstreamMergePayload): void {
   try { _aisstreamRepublishToSK(u); } catch { /* nice-to-have */ }
 }
 (globalThis as any)._aisfriendsMergeUpdateFn = _aisfriendsMergeUpdate;
+
+/* Rev949: merge for aiscatcher.org. Cedes to fresh VHF (60 s) and to any
+   other online source written in the last 120 s (aisstream real time,
+   aishub / aisfriends same tier: first one in wins). */
+let _aiscatcherDedupVhf = 0;
+let _aiscatcherDedupOnline = 0;
+let _aiscatcherAdopted = 0;
+function _aiscatcherMergeUpdate(u: _AisstreamMergePayload): void {
+  { const selfMmsi = _getSelfMmsi(); if (selfMmsi && u.mmsi === selfMmsi) return; }
+  _aisMarkOnlineSeen(u.mmsi, "aiscatcher");
+  const cur = _aisKnownDB[u.mmsi];
+  const nowMs = Date.now();
+  if (cur && cur.source === "vhf" && cur.lastPosMs && (nowMs - cur.lastPosMs) < 60_000) {
+    _aiscatcherDedupVhf++;
+    return;
+  }
+  if (cur && cur.source && cur.source !== "vhf" && cur.source !== "aiscatcher"
+      && cur.lastPosMs && (nowMs - cur.lastPosMs) < 120_000) {
+    _aiscatcherDedupOnline++;
+    return;
+  }
+  // An older position than the one held (the API can return rows heard minutes ago).
+  if (cur && cur.lastPosMs && u.lat != null && u.tsMs < cur.lastPosMs) return;
+  _aiscatcherAdopted++;
+  const merged: AisKnownEntry = {
+    mmsi: u.mmsi,
+    name: u.name ?? cur?.name ?? null,
+    length: u.length ?? cur?.length ?? null,
+    beam: u.beam ?? cur?.beam ?? null,
+    shipType: u.shipType ?? cur?.shipType ?? null,
+    aisClass: cur?.aisClass ?? null,
+    callsign: u.callsign ?? cur?.callsign ?? null,
+    imo: u.imo ?? cur?.imo ?? null,
+    lastLat: u.lat ?? cur?.lastLat ?? null,
+    lastLng: u.lng ?? cur?.lastLng ?? null,
+    lastSog: (u.sog != null ? u.sog * 1.94384 : (cur?.lastSog ?? null)),
+    lastHeading: u.heading ?? cur?.lastHeading ?? null,
+    lastCog: u.cog ?? cur?.lastCog ?? null,
+    lastPosMs: u.lat != null ? u.tsMs : (cur?.lastPosMs ?? null),
+    firstSeenMs: cur?.firstSeenMs ?? u.tsMs,
+    lastSeenMs: Math.max(u.tsMs, cur?.lastSeenMs ?? 0),
+    source: "aiscatcher",
+  };
+  _aisKnownDB[u.mmsi] = merged;
+  _aisKnownDBDirty = true;
+  try { _aisstreamRepublishToSK(u); } catch { /* nice-to-have */ }
+}
+(globalThis as any)._aiscatcherMergeUpdateFn = _aiscatcherMergeUpdate;
 
 function _aisDBPersistMaybe() {
   if (!_aisKnownDBDirty) return;
@@ -14924,7 +15143,7 @@ expressApp.get("/signalk-mareas-ihm/api/anchor-watch/ais/track", async (req: any
 expressApp.get("/signalk-mareas-ihm/api/anchor-watch/ais", (_req: any, res: any) => {
   // Rev387: targets ahora pueden traer `fromCache: string[]` listando
   // que propiedades estaticas fueron rellenadas desde aisKnownDB (TTL 72h).
-  const targets: Array<{ mmsi: string; name: string; lat: number; lng: number; sog: number | null; heading: number | null; cog: number | null; isStatic: boolean; length: number | null; beam: number | null; fromBow?: number | null; aisClass: "A" | "B" | null; shipType: number | null; callsign?: string | null; imo?: string | null; firstSeenMs?: number | null; lastSeenMs?: number | null; fromCache?: string[]; source?: "vhf" | "aisstream" | "aishub" | "aisfriends" | null; sources?: string[] }> = [];
+  const targets: Array<{ mmsi: string; name: string; lat: number; lng: number; sog: number | null; heading: number | null; cog: number | null; isStatic: boolean; length: number | null; beam: number | null; fromBow?: number | null; aisClass: "A" | "B" | null; shipType: number | null; callsign?: string | null; imo?: string | null; firstSeenMs?: number | null; lastSeenMs?: number | null; fromCache?: string[]; source?: "vhf" | "aisstream" | "aishub" | "aisfriends" | "aiscatcher" | null; sources?: string[] }> = [];
   /* Rev811/812/813: helper para lista de badges por target. Regla Carlos:
      Siempre listar TODOS los canales que han visto el MMSI en <120s. Si
      VHF y AISHUB lo ven simultáneamente → sale "VHF AH". Si solo online
@@ -15151,7 +15370,7 @@ expressApp.get("/signalk-mareas-ihm/api/anchor-watch/ais", (_req: any, res: any)
          pasa la dedupe, y _aisDBUpdate cuando llega VHF fresco. Si el
          cache dice source != vhf y su lastPosMs es fresco (<30 s),
          confiamos en él. */
-      let liveSource: "vhf" | "aisstream" | "aishub" | "aisfriends" = "vhf";
+      let liveSource: "vhf" | "aisstream" | "aishub" | "aisfriends" | "aiscatcher" = "vhf";
       if (cached && cached.source && cached.source !== "vhf" && cached.lastPosMs) {
         if ((Date.now() - cached.lastPosMs) < 30_000) liveSource = cached.source;
       }
@@ -16012,7 +16231,7 @@ expressApp.get("/signalk-mareas-ihm/api/ais/db-debug", (req: any, res: any) => {
   const ageMins = entries.map(e => Math.round((now - e.lastSeenMs) / 60000));
   /* Rev760: breakdown por source y por distancia al barco propio. Para
      diagnosticar "targets a 220 km todos como VHF". */
-  const bySource: Record<string, number> = { vhf: 0, aisstream: 0, aishub: 0, aisfriends: 0, unknown: 0 };
+  const bySource: Record<string, number> = { vhf: 0, aisstream: 0, aishub: 0, aisfriends: 0, aiscatcher: 0, unknown: 0 };
   for (const e of entries) {
     const k = e.source ?? "unknown";
     bySource[k] = (bySource[k] ?? 0) + 1;
