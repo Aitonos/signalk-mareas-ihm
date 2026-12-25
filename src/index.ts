@@ -133,7 +133,7 @@ function isPositionValue(v: unknown): v is PositionValue {
 // timestamp + git hash so we can verify exactly which build is running on the Pi
 // without ambiguity. ("¿Qué versión tengo deployada?" → /api/paths or landing.)
 const PLUGIN_VERSION: string = (esmRequire("../package.json") as { version: string }).version;
-const PLUGIN_REVISION = "Rev949";
+const PLUGIN_REVISION = "Rev950";
 
 // Rev478 (C-17): schemaVersion=2. Introduce bloque `grounding` (FSM Physics/
 // Config/Notification de Rev477) y `gpsAgeMs` (C-12). Frontend cacheado con
@@ -6696,8 +6696,9 @@ type AisKnownEntry = {
   // "aisstream" = red terrestre real-time — cede a VHF fresco.
   // "aishub" = pool crowd-sourced polling 1/min — cede a VHF y aisstream.
   // "aisfriends" = pool contributor-only polling 1/min — mismo tier que aishub.
+  // "openwaters" = Rev950: barcos que el plugin signalk-aiscast trae de la red Open Waters.
   // null / undefined = origen desconocido (targets pre-Rev738 en cache).
-  source?: "vhf" | "aisstream" | "aishub" | "aisfriends" | "aiscatcher" | null;
+  source?: "vhf" | "aisstream" | "aishub" | "aisfriends" | "aiscatcher" | "openwaters" | null;
 };
 const _AIS_DB_TTL_MS = 72 * 60 * 60 * 1000;   // 72h para datos ESTATICOS
 const _AIS_LAST_POS_TTL_MS = 5 * 60 * 1000;   // 5 min para posicion (target sigue visible si se cae del feed)
@@ -6788,7 +6789,7 @@ function _aisDBLookup(mmsi: string): AisKnownEntry | null {
   return e;
 }
 
-function _aisDBUpdate(mmsi: string, patch: Partial<Omit<AisKnownEntry, "mmsi" | "lastSeenMs">>) {
+function _aisDBUpdate(mmsi: string, patch: Partial<Omit<AisKnownEntry, "mmsi" | "lastSeenMs">>, source: "vhf" | "openwaters" = "vhf") {
   /* Rev834: nunca guardar el propio MMSI como target — evita que aparezca
      en la lista, dispare alarmas de colisión o pida ACK. Ver _getSelfMmsi. */
   const selfMmsi = _getSelfMmsi();
@@ -6817,7 +6818,8 @@ function _aisDBUpdate(mmsi: string, patch: Partial<Omit<AisKnownEntry, "mmsi" | 
     // cliente aisstream.io tiene su propia ruta de update (no pasa por
     // aquí) y marca source="aisstream". Esto asegura que la dedupe
     // "VHF fresco prevalece sobre aisstream" funcione.
-    source: "vhf",
+    // Rev950: salvo los barcos que trae signalk-aiscast de la red Open Waters.
+    source,
   };
   _aisKnownDB[mmsi] = merged;
   _aisKnownDBDirty = true;
@@ -6848,7 +6850,7 @@ interface _AisstreamMergePayload {
    cercana). Si no hay VHF → badges de todos los canales online que hayan
    visto el MMSI en los últimos 120s. Registramos aquí SIEMPRE que un
    canal ve el MMSI, aunque el dedupe le impida escribir en _aisKnownDB. */
-type _AisOnlineSource = "aisstream" | "aishub" | "aisfriends" | "aiscatcher";
+type _AisOnlineSource = "aisstream" | "aishub" | "aisfriends" | "aiscatcher" | "openwaters";
 const _AIS_ONLINE_FRESH_MS = 120_000;
 const _aisOnlineSeen: Map<string, Map<_AisOnlineSource, number>> = new Map();
 function _aisMarkOnlineSeen(mmsi: string, source: _AisOnlineSource): void {
@@ -15143,7 +15145,7 @@ expressApp.get("/signalk-mareas-ihm/api/anchor-watch/ais/track", async (req: any
 expressApp.get("/signalk-mareas-ihm/api/anchor-watch/ais", (_req: any, res: any) => {
   // Rev387: targets ahora pueden traer `fromCache: string[]` listando
   // que propiedades estaticas fueron rellenadas desde aisKnownDB (TTL 72h).
-  const targets: Array<{ mmsi: string; name: string; lat: number; lng: number; sog: number | null; heading: number | null; cog: number | null; isStatic: boolean; length: number | null; beam: number | null; fromBow?: number | null; aisClass: "A" | "B" | null; shipType: number | null; callsign?: string | null; imo?: string | null; firstSeenMs?: number | null; lastSeenMs?: number | null; fromCache?: string[]; source?: "vhf" | "aisstream" | "aishub" | "aisfriends" | "aiscatcher" | null; sources?: string[] }> = [];
+  const targets: Array<{ mmsi: string; name: string; lat: number; lng: number; sog: number | null; heading: number | null; cog: number | null; isStatic: boolean; length: number | null; beam: number | null; fromBow?: number | null; aisClass: "A" | "B" | null; shipType: number | null; callsign?: string | null; imo?: string | null; firstSeenMs?: number | null; lastSeenMs?: number | null; fromCache?: string[]; source?: "vhf" | "aisstream" | "aishub" | "aisfriends" | "aiscatcher" | "openwaters" | null; sources?: string[] }> = [];
   /* Rev811/812/813: helper para lista de badges por target. Regla Carlos:
      Siempre listar TODOS los canales que han visto el MMSI en <120s. Si
      VHF y AISHUB lo ven simultáneamente → sale "VHF AH". Si solo online
@@ -15213,6 +15215,13 @@ expressApp.get("/signalk-mareas-ihm/api/anchor-watch/ais", (_req: any, res: any)
          "fantasmas Rev387". */
       const posSource = String(v?.navigation?.position?.$source || "");
       if (posSource.startsWith(plugin.id + ".")) continue;
+      /* Rev950 (Carlos 2026-12-25, Open Waters activated): the signalk-aiscast
+         plugin brings boats from the Open Waters network into vessels.* with
+         $source "signalk-aiscast.net…". They are internet data, not our VHF:
+         without this they were counted as our own receiver, won every dedupe
+         and showed the "AIS propio" badge. aiscast already leaves alone a
+         boat our receiver heard in the last 60 s. */
+      const fromOpenWaters = posSource.startsWith("signalk-aiscast.");
       const sog = v?.navigation?.speedOverGround?.value ?? null;
       // Rev458 (BUG AIS-1): SK puede devolver vessel.name/mmsi como string crudo
       // O como { value, timestamp, $source } segun la version y el productor.
@@ -15337,7 +15346,8 @@ expressApp.get("/signalk-mareas-ihm/api/anchor-watch/ais", (_req: any, res: any)
           lastHeading: hdgTrue ?? hdgMag ?? null,
           lastCog: cogTrue ?? null,
           lastPosMs: Date.now(),
-        });
+        }, fromOpenWaters ? "openwaters" : "vhf");
+        if (fromOpenWaters) _aisMarkOnlineSeen(mmsiClean, "openwaters");
       }
       // Rev387: enriquecer con fallback del DB para campos faltantes.
       // Cada campo que vino del cache va en `fromCache` para que el visor
@@ -15370,10 +15380,11 @@ expressApp.get("/signalk-mareas-ihm/api/anchor-watch/ais", (_req: any, res: any)
          pasa la dedupe, y _aisDBUpdate cuando llega VHF fresco. Si el
          cache dice source != vhf y su lastPosMs es fresco (<30 s),
          confiamos en él. */
-      let liveSource: "vhf" | "aisstream" | "aishub" | "aisfriends" | "aiscatcher" = "vhf";
+      let liveSource: "vhf" | "aisstream" | "aishub" | "aisfriends" | "aiscatcher" | "openwaters" = "vhf";
       if (cached && cached.source && cached.source !== "vhf" && cached.lastPosMs) {
         if ((Date.now() - cached.lastPosMs) < 30_000) liveSource = cached.source;
       }
+      if (fromOpenWaters) liveSource = "openwaters";
       targets.push({
         mmsi: id, name: finalName, lat: pos.latitude, lng: pos.longitude,
         sog: sog != null ? sog * 1.94384 : null,

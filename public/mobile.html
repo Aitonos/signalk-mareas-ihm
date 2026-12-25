@@ -13221,7 +13221,8 @@ function checkAisBorneoAlarm(targets){
         aisstream:  {l:'AISStream',   c:'#9ad'},
         aishub:     {l:'AISHub',      c:'#9ad'},
         aisfriends: {l:'AISFriends',  c:'#9ad'},
-        aiscatcher: {l:'AIS-catcher', c:'#9ad'}
+        aiscatcher: {l:'AIS-catcher', c:'#9ad'},
+        openwaters: {l:'Open Waters', c:'#9ad'}
       };
       var _srcArr=(a.target&&Array.isArray(a.target.sources))?a.target.sources:((a.target&&a.target.source)?[a.target.source]:[]);
       var srcBadge='';
@@ -19112,8 +19113,8 @@ window.m_wizardStep_aisFallback = function(body){
     + '<div style="max-width:820px;margin:0 auto">'
     +   '<div style="font-size:18px;color:#cfd8dc;line-height:1.55;margin-bottom:22px">'
     +     ((lang==='en')
-        ? 'Online AIS sources — configure any combination. <b>aishub.net</b>, <b>aisfriends.com</b> and <b>aiscatcher.org</b> are networks where you share your own receiver and get the pool back; you choose how often each is asked. <b>aisstream.io</b> closes on 31 December 2026. Priority: VHF ▶ aisstream ▶ aishub / aisfriends / aiscatcher (same tier). Everything is republished to the SignalK <code>vessels.*</code> tree.'
-        : 'Fuentes AIS online — puedes combinar como quieras. <b>aishub.net</b>, <b>aisfriends.com</b> y <b>aiscatcher.org</b> son redes en las que compartes tu receptor y te dan el conjunto a cambio; tú eliges cada cuánto se consulta cada una. <b>aisstream.io</b> cierra el 31 de diciembre de 2026. Prioridad: VHF ▶ aisstream ▶ aishub / aisfriends / aiscatcher (mismo nivel). Todo se republica al árbol <code>vessels.*</code> de SignalK.')
+        ? 'Online AIS sources — configure any combination. <b>aishub.net</b>, <b>aisfriends.com</b> and <b>aiscatcher.org</b> are networks where you share your own receiver and get the pool back; you choose how often each is asked. <b>Open Waters</b> comes in through the signalk-aiscast plugin. <b>aisstream.io</b> closes on 31 December 2026. Priority: VHF ▶ aisstream ▶ aishub / aisfriends / aiscatcher (same tier). Everything is republished to the SignalK <code>vessels.*</code> tree.'
+        : 'Fuentes AIS online — puedes combinar como quieras. <b>aishub.net</b>, <b>aisfriends.com</b> y <b>aiscatcher.org</b> son redes en las que compartes tu receptor y te dan el conjunto a cambio; tú eliges cada cuánto se consulta cada una. <b>Open Waters</b> entra mediante el plugin signalk-aiscast. <b>aisstream.io</b> cierra el 31 de diciembre de 2026. Prioridad: VHF ▶ aisstream ▶ aishub / aisfriends / aiscatcher (mismo nivel). Todo se republica al árbol <code>vessels.*</code> de SignalK.')
     +   '</div>'
     +   '<div id="m-wiz-ais-cfg">'
     +     '<div style="text-align:center;padding:20px;font-size:16px;color:#9ad;opacity:.8">⏳ '
@@ -19413,6 +19414,19 @@ window.m_wizPluginOptsRenderHtml = function(o, scope, hostId){
          +   '<button onclick="m_aiscatcherStatsCheck()" style="background:rgba(154,170,221,.15);color:#9ad;border:1px solid rgba(154,170,221,.4);padding:10px 18px;font-size:14px;font-weight:700;border-radius:8px;cursor:pointer">📊 '+(isEn?'Check aiscatcher status':'Comprobar estado')+'</button>'
          +   '<div id="wopt-aiscatcher-stats" style="margin-top:8px;font-size:13px;color:#cfd8dc;font-family:ui-monospace,Consolas,monospace;min-height:18px"></div>'
          + '</div>';
+    html += '</div>';
+    /* Rev950 (Carlos 2026-12-25): Open Waters needs nothing here. The
+       signalk-aiscast plugin shares our receivers and brings the network's
+       boats into Signal K; AnchorWatch shows them as "Open Waters". */
+    html += '<div style="'+sec+'">';
+    html += '<div style="'+h3+'">🌊 '+(isEn?'Open Waters — through the signalk-aiscast plugin':'Open Waters — mediante el plugin signalk-aiscast')+'</div>';
+    html += '<div style="'+hint+';margin-bottom:8px">'+(isEn
+      ? 'Nothing to set here. Install <b>signalk-aiscast</b> from the App Store and enable it: it shares what your receivers hear and brings in the boats the network hears around you. AnchorWatch shows those as <b>Open Waters</b>, never as your own AIS, and your own receiver always wins.'
+      : 'Aquí no hay nada que ajustar. Instala <b>signalk-aiscast</b> desde la tienda y actívalo: comparte lo que oyen tus receptores y trae los barcos que la red oye a tu alrededor. AnchorWatch los muestra como <b>Open Waters</b>, nunca como tu AIS propio, y tu receptor siempre manda.')+'</div>';
+    html += '<div style="'+hint+'">'+(isEn
+      ? 'Contains information from the Open Waters AIS volunteer database, available under the Open Database License (ODbL) 1.0. Not for navigation. '
+      : 'Contiene información de la base de datos de voluntarios Open Waters AIS, con licencia Open Database License (ODbL) 1.0. No apto para navegar. ')
+         + '<a href="https://openwaters.io/ais/contribute/#signal-k" target="_blank" rel="noopener" style="color:var(--org)">openwaters.io</a></div>';
     html += '</div>';
   } else if (scope === 'imu'){
     /* IMU manager */

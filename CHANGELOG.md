@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased] (Rev949)
+## [Unreleased] (Rev949-Rev950)
 
 ### English
 
@@ -8,6 +8,7 @@
 - **Added - limits per online AIS service (Rev949).** Minutes between requests and an optional daily cap for AISHub, AIS Friends and aiscatcher.org, in the "AIS online" settings.
 - **Fixed - restarting Signal K no longer sends early requests (Rev949).** The request count and any pause asked for by a server are kept on disk, so a restart waits its turn instead of triggering "too many requests".
 - **Fixed - AISHub "Too frequent requests!" now pauses the source (Rev949).** It comes inside a normal answer and was treated as a passing error; AIS Friends now honours Retry-After too.
+- **Fixed - boats from the Open Waters network no longer show as your own AIS (Rev950).** The signalk-aiscast plugin brings them into Signal K; AnchorWatch now labels them "Open Waters", and your own receiver always wins over them.
 - **Changed - aisstream.io stops on 31 Dec 2026 (Rev949).** The free service closes that day; the plugin no longer connects from then on.
 
 ### Español
@@ -16,6 +17,7 @@
 - **Añadido - límites por servicio AIS por internet (Rev949).** Minutos entre consultas y un tope diario opcional para AISHub, AIS Friends y aiscatcher.org, en los ajustes «AIS por internet».
 - **Arreglado - reiniciar Signal K ya no adelanta consultas (Rev949).** La cuenta de consultas y las pausas que pide un servidor se guardan en disco, así que tras un reinicio se espera el turno en vez de provocar «demasiadas peticiones».
 - **Arreglado - el «Too frequent requests!» de AISHub ahora pausa la fuente (Rev949).** Llega dentro de una respuesta normal y se trataba como un error pasajero; AIS Friends respeta también Retry-After.
+- **Arreglado - los barcos de la red Open Waters ya no salen como tu AIS propio (Rev950).** El plugin signalk-aiscast los mete en Signal K; AnchorWatch los marca ahora como «Open Waters», y tu receptor siempre manda sobre ellos.
 - **Cambiado - aisstream.io se apaga el 31-12-2026 (Rev949).** El servicio gratuito cierra ese día; el plugin deja de conectarse a partir de entonces.
 
 ## [2.19.3] - 2026-12-19 (Rev946)
