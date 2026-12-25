@@ -133,7 +133,7 @@ function isPositionValue(v: unknown): v is PositionValue {
 // timestamp + git hash so we can verify exactly which build is running on the Pi
 // without ambiguity. ("¿Qué versión tengo deployada?" → /api/paths or landing.)
 const PLUGIN_VERSION: string = (esmRequire("../package.json") as { version: string }).version;
-const PLUGIN_REVISION = "Rev961";
+const PLUGIN_REVISION = "Rev962";
 
 // Rev478 (C-17): schemaVersion=2. Introduce bloque `grounding` (FSM Physics/
 // Config/Notification de Rev477) y `gpsAgeMs` (C-12). Frontend cacheado con
@@ -1764,6 +1764,10 @@ export default function (app: SignalKApp): Plugin {
     tileHeaders?: Record<string, string>;    // valores admiten {config} {bearer}
   };
   let _extTileProvider: ExtTileProvider | null = null;
+  // Rev962: huella de la receta. Entra en el ETag de /navtiles, así que al
+  // cambiar la receta (p. ej. otra profundidad de seguridad) los navegadores
+  // y los proxies que revalidan reciben las teselas nuevas en vez de un 304.
+  let _extTileRecipeTag = "none";
   function _loadExtTileProvider(props: any): void {
     _extTileProvider = null;
     try {
@@ -1772,6 +1776,7 @@ export default function (app: SignalKApp): Plugin {
       const p = JSON.parse(raw);
       if (p && typeof p.tileUrl === "string" && p.tileUrl.includes("{z}")) {
         _extTileProvider = p as ExtTileProvider;
+        _extTileRecipeTag = crypto.createHash("sha1").update(JSON.stringify(p)).digest("hex").slice(0, 10);
       } else {
         app.debug("[IHM-EXTTILES] receta inválida: falta tileUrl con {z}");
       }
@@ -9719,6 +9724,8 @@ const extTileAgent = new https.Agent({
 // tiles únicas) sin evictar. Pierde todo en restart del plugin — aceptable;
 // el cache HTTP del browser hace el resto del trabajo entre sesiones.
 const _navtileRamCache: Map<string, { buf: Buffer; ct: string }> = new Map();
+// Rev962: receta de la que salen las teselas en RAM; si cambia, se vacían.
+let _navtileRamTag = "";
 const NAVTILE_RAM_MAX = 800;
 
 // Rev340: in-flight coalescing — si dos requests piden la misma tile
@@ -9845,11 +9852,18 @@ expressApp.get("/signalk-mareas-ihm/navtiles/:z/:x/:y.png", async (req: any, res
     return;
   }
 
+  // Rev962: receta nueva → fuera las teselas y el token de la anterior.
+  if (_navtileRamTag !== _extTileRecipeTag) {
+    _navtileRamCache.clear();
+    _extTokenCache = null;
+    _navtileRamTag = _extTileRecipeTag;
+  }
+
   const z = req.params.z, x = req.params.x, y = req.params.y;
   // Rev340: sanitiza layer (defensividad, no security crítica — solo se pasa a URL upstream).
   const layer = String(req.query.layer || "1").replace(/[^0-9a-zA-Z_-]/g, "");
   const cacheKey = `${z}-${x}-${y}-${layer}`;
-  const etag = `W/"navtiles-${NAVTILES_REV}-${cacheKey}"`;
+  const etag = `W/"navtiles-${NAVTILES_REV}-${_extTileRecipeTag}-${cacheKey}"`;
 
   // Rev343 (post-diagnóstico SW zombie): vuelta a immutable agresivo. Rev342
   // había puesto `no-store` por hipótesis equivocada (creíamos que F5 era lento
@@ -9861,7 +9875,9 @@ expressApp.get("/signalk-mareas-ihm/navtiles/:z/:x/:y.png", async (req: any, res
   // zombie via el endpoint /sw-chart-cache.js que sirve un script self-destruct.
   // Con eso, recuperamos el modelo de caché ideal: cliente cachea fuerte
   // (immutable 180 días), server responde 304 instantáneo si revalida.
-  res.set("Cache-Control", "public, max-age=15552000, immutable");
+  // Rev962: un día y luego revalidar (ETag con la huella de la receta). Con
+  // immutable 180 días una receta corregida no llegaba al navegador.
+  res.set("Cache-Control", "public, max-age=86400");
   res.set("ETag", etag);
 
   const inm = req.headers["if-none-match"];
