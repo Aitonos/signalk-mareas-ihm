@@ -133,7 +133,7 @@ function isPositionValue(v: unknown): v is PositionValue {
 // timestamp + git hash so we can verify exactly which build is running on the Pi
 // without ambiguity. ("¿Qué versión tengo deployada?" → /api/paths or landing.)
 const PLUGIN_VERSION: string = (esmRequire("../package.json") as { version: string }).version;
-const PLUGIN_REVISION = "Rev951";
+const PLUGIN_REVISION = "Rev952";
 
 // Rev478 (C-17): schemaVersion=2. Introduce bloque `grounding` (FSM Physics/
 // Config/Notification de Rev477) y `gpsAgeMs` (C-12). Frontend cacheado con
@@ -15215,7 +15215,31 @@ expressApp.get("/signalk-mareas-ihm/api/anchor-watch/ais", (_req: any, res: any)
          source original (aisstream/aishub/aisfriends) por la vía de
          "fantasmas Rev387". */
       const posSource = String(v?.navigation?.position?.$source || "");
-      if (posSource.startsWith(plugin.id + ".")) continue;
+      /* Rev952 (Carlos 2026-12-25, screenshot: "AIS propio" on AISHub boats
+         40 km away): Signal K now stamps our republished deltas with the bare
+         plugin id ("mareas-ihm"), not "mareas-ihm.aisstream", so the test
+         above let every boat we republish from AISHub through as heard by
+         our own antenna. A boat counts as ours now only when a local source
+         (Maiana, the SDR: anything but us, aiscast and p2p) gave its position
+         in the last 10 min; SK keeps one value per source in position.values. */
+      const _isOurs = (s: string) => s === plugin.id || s.startsWith(plugin.id + ".");
+      const _isNet = (s: string) => s.startsWith("signalk-aiscast.") || s.startsWith("signalk-p2p.");
+      const _posObj = v?.navigation?.position;
+      const _srcTs: Array<[string, number]> = [];
+      if (_posObj?.values && typeof _posObj.values === "object") {
+        for (const [k, x] of Object.entries(_posObj.values as Record<string, any>)) _srcTs.push([k, Date.parse(x?.timestamp)]);
+      }
+      if (posSource && !_srcTs.some(([k]) => k === posSource)) _srcTs.push([posSource, Date.parse(_posObj?.timestamp)]);
+      const heardLocally = _srcTs.some(([k, ts]) => !_isOurs(k) && !_isNet(k) && Number.isFinite(ts) && Date.now() - ts < 10 * 60_000);
+      {
+        const m = id.replace(/^urn:mrn:imo:mmsi:/, "").replace(/^urn:mrn:signalk:uuid:/, "");
+        for (const [k, ts] of _srcTs) {
+          if (_isNet(k) && Number.isFinite(ts) && Date.now() - ts < _AIS_ONLINE_FRESH_MS) {
+            _aisMarkOnlineSeen(m, k.startsWith("signalk-aiscast.") ? "openwaters" : "p2p");
+          }
+        }
+      }
+      if (!heardLocally && _isOurs(posSource)) continue;
       /* Rev950 (Carlos 2026-12-25, Open Waters activated): the signalk-aiscast
          plugin brings boats from the Open Waters network into vessels.* with
          $source "signalk-aiscast.net…". They are internet data, not our VHF:
@@ -15225,7 +15249,8 @@ expressApp.get("/signalk-mareas-ihm/api/anchor-watch/ais", (_req: any, res: any)
          Rev951: the same for signalk-p2p-plugin ($source "signalk-p2p.XX"):
          boats of other users of the mesh and the AIS targets they relay
          (about 100 on 2026-12-25), all taken as our own receiver until now. */
-      const netSource: "openwaters" | "p2p" | null = posSource.startsWith("signalk-aiscast.") ? "openwaters"
+      const netSource: "openwaters" | "p2p" | null = heardLocally ? null
+        : posSource.startsWith("signalk-aiscast.") ? "openwaters"
         : posSource.startsWith("signalk-p2p.") ? "p2p" : null;
       const sog = v?.navigation?.speedOverGround?.value ?? null;
       // Rev458 (BUG AIS-1): SK puede devolver vessel.name/mmsi como string crudo

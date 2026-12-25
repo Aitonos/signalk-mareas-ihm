@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased] (Rev949-Rev951)
+## [Unreleased] (Rev949-Rev952)
 
 ### English
 
@@ -10,6 +10,7 @@
 - **Fixed - AISHub "Too frequent requests!" now pauses the source (Rev949).** It comes inside a normal answer and was treated as a passing error; AIS Friends now honours Retry-After too.
 - **Fixed - boats from the Open Waters network no longer show as your own AIS (Rev950).** The signalk-aiscast plugin brings them into Signal K; AnchorWatch now labels them "Open Waters", and your own receiver always wins over them.
 - **Fixed - boats from signalk-p2p-plugin no longer show as your own AIS (Rev951).** Boats of other mesh users and the targets they relay get the "P2P" label.
+- **Fixed - boats taken from AISHub showed as "own AIS" (Rev952).** Signal K now marks what AnchorWatch republishes with the bare plugin id, which the old check missed. A boat is "own AIS" now only if your own receiver gave its position in the last 10 minutes.
 - **Changed - aisstream.io stops on 31 Dec 2026 (Rev949).** The free service closes that day; the plugin no longer connects from then on.
 
 ### Español
@@ -20,6 +21,7 @@
 - **Arreglado - el «Too frequent requests!» de AISHub ahora pausa la fuente (Rev949).** Llega dentro de una respuesta normal y se trataba como un error pasajero; AIS Friends respeta también Retry-After.
 - **Arreglado - los barcos de la red Open Waters ya no salen como tu AIS propio (Rev950).** El plugin signalk-aiscast los mete en Signal K; AnchorWatch los marca ahora como «Open Waters», y tu receptor siempre manda sobre ellos.
 - **Arreglado - los barcos de signalk-p2p-plugin ya no salen como tu AIS propio (Rev951).** Los barcos de otros usuarios del mesh y los blancos que reenvían llevan la etiqueta «P2P».
+- **Arreglado - barcos traídos de AISHub salían como «AIS propio» (Rev952).** Signal K marca ahora lo que republica AnchorWatch con el id del plugin a secas, y la comprobación antigua no lo reconocía. Un barco es «AIS propio» solo si tu receptor dio su posición en los últimos 10 minutos.
 - **Cambiado - aisstream.io se apaga el 31-12-2026 (Rev949).** El servicio gratuito cierra ese día; el plugin deja de conectarse a partir de entonces.
 
 ## [2.19.3] - 2026-12-19 (Rev946)
