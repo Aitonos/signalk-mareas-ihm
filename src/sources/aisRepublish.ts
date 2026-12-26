@@ -130,7 +130,7 @@ export function buildAisRepublishDeltas(
      pelado), pero SÍ degrada: emitimos `name: String(u.shipType)`
      → `name: "36"` mientras que el parser AIS de SK guarda
      `name: "Sailing"`. Apps que leen del bus (KIP, Freeboard,
-     WilhelmSK) veían "36" en vez de "Sailing" porque nuestro delta
+     apps del móvil) veían "36" en vez de "Sailing" porque nuestro delta
      era el $source más reciente. Los targets online (aisstream/
      aishub/aisfriends) sin equivalente VHF pierden aisShipType en
      el bus SK; para esos, la identidad la sirve nuestro propio

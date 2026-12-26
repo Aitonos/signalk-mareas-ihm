@@ -19316,8 +19316,8 @@ window.m_wizardStep_notifications = function(body){
     + '<div style="max-width:820px;margin:0 auto">'
     +   '<div style="font-size:18px;color:#cfd8dc;line-height:1.55;margin-bottom:22px">'
     +     ((lang==='en')
-        ? 'Optional bot to push <b>anchor drag</b>, <b>AIS</b> and <b>grounding</b> alerts to your phone via Telegram — useful when you leave the boat unattended. Independent from WilhelmSK-style SignalK push (which uses standard notifications).'
-        : 'Bot opcional para enviar alertas de <b>garreo</b>, <b>AIS</b> y <b>varada</b> al móvil vía Telegram — útil cuando dejas el barco desatendido. Independiente del push nativo de SignalK (WilhelmSK et al.), que usa las notifications estándar.')
+        ? 'Optional bot to push <b>anchor drag</b>, <b>AIS</b> and <b>grounding</b> alerts to your phone via Telegram — useful when you leave the boat unattended. Independent from the Signal K push that phone apps use (standard notifications).'
+        : 'Bot opcional para enviar alertas de <b>garreo</b>, <b>AIS</b> y <b>varada</b> al móvil vía Telegram — útil cuando dejas el barco desatendido. Independiente del push nativo de SignalK que usan las apps del móvil (notifications estándar).')
     +   '</div>'
     +   '<div id="m-wiz-notif-cfg">'
     +     '<div style="text-align:center;padding:20px;font-size:16px;color:#9ad;opacity:.8">⏳ '
@@ -19338,8 +19338,8 @@ window.m_wizardStep_notifications = function(body){
     +   '</div>'
     +   '<div style="font-size:14px;color:#cfd8dc;line-height:1.5;margin-bottom:14px">'
     +     ((lang==='en')
-        ? 'Fires a simulated alarm for 10 s to verify audio (Pi + web), mobile push (Telegram / WilhelmSK) and SignalK notifications actually reach every consumer. Does not affect the real anchor state.'
-        : 'Dispara una alarma simulada durante 10 s para verificar que el audio (Pi + web), el push móvil (Telegram / WilhelmSK) y las notifications SK llegan a todos los consumidores. No afecta al estado real del fondeo.')
+        ? 'Fires a simulated alarm for 10 s to verify audio (Pi + web), mobile push (Telegram / phone apps) and SignalK notifications actually reach every consumer. Does not affect the real anchor state.'
+        : 'Dispara una alarma simulada durante 10 s para verificar que el audio (Pi + web), el push móvil (Telegram / apps del móvil) y las notifications SK llegan a todos los consumidores. No afecta al estado real del fondeo.')
     +   '</div>'
     +   '<div style="display:flex;gap:12px;flex-wrap:wrap">'
     +     '<button onclick="m_testAlarmFire(\'garreo\')" style="flex:1;min-width:130px;padding:14px;background:rgba(229,57,53,.15);color:#ff8a80;border:1.5px solid #e53935;border-radius:10px;font-weight:800;cursor:pointer;font-size:17px">⚓ '+((lang==='en')?'Drag':'Garreo')+'</button>'

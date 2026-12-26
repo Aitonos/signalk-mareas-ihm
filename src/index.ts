@@ -133,7 +133,7 @@ function isPositionValue(v: unknown): v is PositionValue {
 // timestamp + git hash so we can verify exactly which build is running on the Pi
 // without ambiguity. ("¿Qué versión tengo deployada?" → /api/paths or landing.)
 const PLUGIN_VERSION: string = (esmRequire("../package.json") as { version: string }).version;
-const PLUGIN_REVISION = "Rev963";
+const PLUGIN_REVISION = "Rev964";
 
 // Rev478 (C-17): schemaVersion=2. Introduce bloque `grounding` (FSM Physics/
 // Config/Notification de Rev477) y `gpsAgeMs` (C-12). Frontend cacheado con
@@ -585,7 +585,7 @@ const PATH_DESCRIPTIONS_ES: Record<string, string> = {
 "environment.anchor.mareasIhm.chainDeployedM": "Cadena desplegada efectiva (m) — resuelta por prioridad: path externo (windlass counter) > estimación geométrica (barco estático, cadena tensada) > valor manual del popup Fondeo",
 "environment.anchor.mareasIhm.chainDeployedSource": "Fuente de la cadena desplegada actual: 'external' (path externo), 'estimated' (cálculo geométrico), 'manual' (introducido por el usuario) o null",
 "environment.anchor.mareasIhm.aisAlarmCommand": "Alarma AIS ON/OFF — Enviar PUT true/false (para KIP/domótica)",
-// Rev721: canónicos SK — interop con Hoekens/Y2K/WilhelmSK
+// Rev721: canónicos SK — interop con otras apps de fondeo
 "navigation.anchor.position":        "Posición del ancla fondeada (canónico SK — compartido con otras apps)",
 "navigation.anchor.state":           "Estado del fondeo: 'on' vigilando, 'off' levada (canónico SK)",
 "navigation.anchor.maxRadius":       "Radio máximo permitido antes de alarma (m, canónico SK)",
@@ -693,7 +693,7 @@ const PATH_DESCRIPTIONS_EN: Record<string, string> = {
 "environment.anchor.mareasIhm.chainDeployedM": "Effective deployed chain length (m) — resolved by priority: external path (windlass counter) > geometric estimate (static boat, taut chain) > manual value from Anchor popup",
 "environment.anchor.mareasIhm.chainDeployedSource": "Source of current deployed chain: 'external' (external path), 'estimated' (geometry), 'manual' (user-entered) or null",
 "environment.anchor.mareasIhm.aisAlarmCommand": "AIS alarm ON/OFF — Send PUT true/false (for KIP/home automation)",
-// Rev721: canonical SK paths — interop with Hoekens/Y2K/WilhelmSK
+// Rev721: canonical SK paths — interop with other anchor-watch apps
 "navigation.anchor.position":        "Anchor position (SK canonical — shared with other anchor apps)",
 "navigation.anchor.state":           "Anchor state: 'on' watching, 'off' lifted (SK canonical)",
 "navigation.anchor.maxRadius":       "Max allowed radius before alarm (m, SK canonical)",
@@ -827,7 +827,7 @@ const SK_PATH_CATALOG: Record<string, SkPathSpec> = {
   "environment.anchor.mareasIhm.garreoAlarmCommand": { tier: "optional", group: "ais-commands" },
   "environment.anchor.mareasIhm.aisAlarmCommand":  { tier: "optional", group: "ais-commands" },
   // Rev721: paths canónicos SK navigation.anchor.* — publicados en
-  // paralelo a los mareasIhm.* para interop con Hoekens/Y2K/WilhelmSK.
+  // paralelo a los mareasIhm.* para interop con otras apps de fondeo.
   // Optional: si el usuario ya usa otra app de anchor watch como fuente
   // de verdad, puede desactivarlos aquí para evitar tráfico duplicado.
   "navigation.anchor.position":         { tier: "optional", group: "anchor-canonical" },
@@ -1085,7 +1085,7 @@ function _shouldRegisterTideProvider(
   return { register: true, reason: "auto + no other provider detected", conflictWith: null };
 }
 
-// Rev737 (Hoekens catch-up): GPS glitch filter state (ver bloque de
+// Rev737 (catch-up): GPS glitch filter state (ver bloque de
 // helpers _gpsGlitchCheck/Notify/Clear más abajo). Declarado aquí
 // para que el start() pueda cargarlo desde props sin depender del
 // orden de bloques del archivo.
@@ -1540,7 +1540,7 @@ export default function (app: SignalKApp): Plugin {
   // (same mirror as Pi voice). Real value refreshed from ihmCache /settings.
   let _currentLang: UiLang = DEFAULT_LANG;
   // Rev912: texto de las notificaciones de Signal K en el idioma del barco.
-  // Lo leen Alert Center (Telegram), WilhelmSK, KIP y OpenPlotter. Desde
+  // Lo leen Alert Center (Telegram), KIP, OpenPlotter y las apps del móvil. Desde
   // Rev732 iban siempre en inglés; un barco en inglés los sigue viendo así.
   const _nt = (es: string, en: string): string => (_currentLang === "en" ? en : es);
 
@@ -1816,7 +1816,7 @@ export default function (app: SignalKApp): Plugin {
   /* Rev878: helper para declarar meta.timeout en un batch de paths self.
      SK server 2.31.0+ (PR #2689) usa este metadata para detectar
      automáticamente cuándo un path está stale y marcarlo como tal en
-     los consumidores (KIP, WilhelmSK, Freeboard). Servers anteriores
+     los consumidores (KIP, Freeboard, apps del móvil). Servers anteriores
      ignoran silenciosamente el meta.timeout — retrocompatible al 100%.
      Los valores están en SEGUNDOS (SK spec). Publicar una sola vez al
      arrancar el plugin — SK persiste el meta hasta el siguiente boot. */
@@ -1934,7 +1934,7 @@ export default function (app: SignalKApp): Plugin {
     /* Rev869: watchdog de degradación de subsistemas. Emite SK
        notifications warn en transiciones cuando AIS online lleva >30 min
        sin mensajes o está en rate-limit backoff, o cuando la fuente IMU
-       activa está stale >30 s. Aparece en KIP / WilhelmSK / OP
+       activa está stale >30 s. Aparece en KIP / apps del móvil / OP
        Notifications → usuario avisado sin abrir el visor. Solo emite en
        transición (bad↔good) para no spammear el bus. */
     const _lastSubHealth: { ais: boolean; imu: boolean; audio: boolean } = { ais: false, imu: false, audio: false };
@@ -1943,7 +1943,7 @@ export default function (app: SignalKApp): Plugin {
     /* Rev872: umbral de fallos consecutivos audio Pi. 3+ fallos seguidos
        (sin éxito intermedio) sugiere problema real del sink o del DAC
        (USB desconectado, ALSA reset, PulseAudio caído). El warn preventivo
-       llega a WilhelmSK/KIP/OP antes de que la próxima alarma real quede
+       llega a apps del móvil/KIP/OP antes de que la próxima alarma real quede
        muda. Se limpia (state:normal) en cuanto un playback tiene éxito. */
     const AUDIO_CONSEC_FAIL_THRESHOLD = 3;
     function _emitSubsystemHealth(): void {
@@ -2633,8 +2633,8 @@ export default function (app: SignalKApp): Plugin {
         (app as any)._ihmOrigHandleMessage = _origHandle; // Rev704: expuesto para publicar null-values
         // Rev721 (feedback usuario "otras apps de fondeo comparten los
         // paths SK, excepto Mareas IHM"): espejo automático de nuestras
-        // notificaciones custom a los paths canónicos SK. Así WilhelmSK,
-        // Hoekens, Y2K etc. reciben nuestras alarmas por el canal que ya
+        // notificaciones custom a los paths canónicos SK. Así las apps del móvil
+        // y otros plugins de fondeo reciben nuestras alarmas por el canal que ya
         // escuchan, sin tocar los 10+ call-sites donde emitimos.
         const NOTIF_MIRROR: Record<string, string> = {
           "notifications.signalk-mareas-ihm.anchorDrag":     "notifications.navigation.anchor",
@@ -5433,7 +5433,7 @@ try {
       "pypilotEnabled", "pypilotHost", "pypilotPort",
       "imuAutoDetect", "imuPreferredSource", "imuRemoteHosts",
       "imuRawI2cEnabled", "imuRawI2cBus", "imuStaleAfterSeconds",
-      // Rev737 (Hoekens catch-up): filtro anti-glitch GPS.
+      // Rev737 (catch-up): filtro anti-glitch GPS.
       "gpsGlitchMaxSpeedKt",
       // Rev738 (feedback Carlos "motor AIS gratuito via online"): token
       // opcional para aisstream.io — extiende cobertura AIS cuando no
@@ -6362,10 +6362,10 @@ function haversineM(lat1: number, lon1: number, lat2: number, lon2: number): num
 // navigation.anchor.*, excepto Mareas IHM"): bearing verdadero de
 // origen→destino en radianes [0..2π), fórmula haversine estándar.
 // Necesario para poblar navigation.anchor.bearingTrue y apparentBearing
-// (esta última = bearingTrue - headingTrue) que consumen WilhelmSK,
-// Hoekens-anchor-alarm, Y2K y demás apps del ecosistema SK.
+// (esta última = bearingTrue - headingTrue) que consumen las apps del móvil,
+// otros plugins de fondeo y demás apps del ecosistema SK.
 /* ========================================================================
-   Rev737 (Hoekens catch-up "GPS Glitch Filter"): rechaza fixes cuya
+   Rev737 ("GPS Glitch Filter"): rechaza fixes cuya
    velocidad implícita entre el último fix aceptado y el nuevo excede el
    umbral configurado. Tras 5 rechazos consecutivos concede que el
    movimiento es real y acepta. Emite notification warn con method:visual
@@ -6453,7 +6453,7 @@ let _canonicalAnchorStateEmitted: "on" | "off" | null = null;
 
 // Rev721: valores canónicos para publicar al LEVAR el ancla — apaga
 // state y limpia los datos que otras apps del ecosistema muestran.
-// Coherente con lo que hacen Hoekens, Y2K, Whilm et al. al lift.
+// Coherente con lo que hacen otras apps de fondeo al lift.
 function canonicalAnchorClearValues(): Array<{ path: string; value: any }> {
   return [
     { path: "navigation.anchor.state", value: "off" },
@@ -6923,7 +6923,7 @@ function _aisstreamMergeUpdate(u: _AisstreamMergePayload): void {
   _aisKnownDBDirty = true;
   // Rev738 (feedback Carlos "podemos republicar los AIS targets para
   // SK"): también republicamos al árbol vessels.* del SK local para que
-  // otras apps (Hoekens, WilhelmSK, Freeboard-SK, etc.) vean los
+  // otras apps (Freeboard-SK, apps del móvil, etc.) vean los
   // targets aisstream junto a los del VHF. La dedupe garantiza que un
   // MMSI que ya publica el VHF NO llega aquí, así que nunca pisamos.
   try {
@@ -7878,7 +7878,7 @@ function _evaluateGpsLost(lat: number | null, lng: number | null) {
     const gpsMethods = anchorWatch.audioEnabled !== false
       ? ["visual", "sound", "push"]
       : ["visual", "push"];
-    // Rev732: mensaje en EN para push WilhelmSK/notifications SK estándar.
+    // Rev732: mensaje en EN para el push del móvil y las notifications SK estándar.
     const message = _nt(`Posición GPS perdida (${Math.round(elapsed / 1000)} s sin señal)`, `GPS position lost (${Math.round(elapsed / 1000)}s without fix)`);
     const delta: Delta = { context: ("vessels." + app.selfId) as Context,
       updates: [{ timestamp: new Date().toISOString() as Timestamp, values: [{
@@ -7998,7 +7998,7 @@ async function _autoLiftAnchorIntentional(sogKt: number) {
       { path: "environment.anchor.mareasIhm.alarmRadius", value: null },
       { path: "environment.anchor.mareasIhm.distanceToAnchor", value: null },
       { path: "environment.anchor.mareasIhm.aisAlarmStatus", value: "Auto-lift" },
-      // Rev721: canónicos SK apagados al levar (interop con Hoekens/Y2K/WilhelmSK).
+      // Rev721: canónicos SK apagados al levar (interop con otras apps de fondeo).
       ...canonicalAnchorClearValues(),
     ];
     const d: Delta = { context: ("vessels." + app.selfId) as Context,
@@ -8036,7 +8036,7 @@ function evaluateAnchorWatch() {
     }
   } catch { /* no position */ }
 
-  /* Rev737 (Hoekens catch-up): GPS glitch filter por velocidad implícita.
+  /* Rev737 (catch-up): GPS glitch filter por velocidad implícita.
      Si el fix implica una velocidad > umbral respecto al último aceptado,
      lo descartamos hasta 5 veces (streak); tras 5 concedemos movimiento
      real. Sólo aplicable con GPS válido y filtro > 0. */
@@ -8300,9 +8300,9 @@ function evaluateAnchorWatch() {
           sogMs = typeof v === "object" ? ((v as any).value ?? 0) : (typeof v === "number" ? v : 0);
         } catch {}
         const sogKt = sogMs * 1.94384;
-        // Rev732 (feedback @jeyrb "text was all in Spanish" en push
-        // WilhelmSK): mensajes de notifications canónicas van en inglés
-        // por defecto — WilhelmSK y demás clientes son internacionales
+        // Rev732 (feedback @jeyrb "text was all in Spanish" en el push
+        // del móvil): mensajes de notifications canónicas van en inglés
+        // por defecto — los clientes son internacionales
         // y EN es lingua franca. Los mensajes internos del visor siguen
         // en español (el UI del visor tiene sistema i18n propio).
         const velLabel = sogKt < 0.3 ? _nt("baja", "low") : (sogKt < 0.8 ? _nt("media", "medium") : _nt("alta", "high"));
@@ -8393,8 +8393,8 @@ function evaluateAnchorWatch() {
     // Rev721 (feedback usuario "otras apps de fondeo comparten los mismos
     // paths SK, excepto Mareas IHM — al levar en una se aplica a todas"):
     // publicamos también los paths canónicos navigation.anchor.* así el
-    // estado del fondeo se sincroniza con Hoekens/Y2K/anchor-alarm y lo
-    // consumen apps externas como WilhelmSK (iOS/iPadOS push).
+    // estado del fondeo se sincroniza con otros plugins de fondeo y lo
+    // consumen apps externas (push iOS/iPadOS).
     // Referencia Signal K vocab: navigation.anchor.position, .state,
     // .maxRadius, .currentRadius, .distanceFromBow, .bearingTrue,
     // .apparentBearing, .watchZone, .meta.
@@ -8674,8 +8674,8 @@ function evaluateAnchorWatch() {
       // risk (target inside swing radius, but no actual contact yet). 'warn'
       // still triggers a KIP/OP sound, just the less aggressive warn tone.
       // Garreo and grounding stay at 'alarm' (genuinely critical events).
-      /* Rev732 (feedback @jeyrb "text was all in Spanish" en push
-         WilhelmSK): mensajes AIS en EN para que WilhelmSK y otros
+      /* Rev732 (feedback @jeyrb "text was all in Spanish" en el push
+         del móvil): mensajes AIS en EN para que las apps del móvil y otros
          clientes internacionales muestren texto legible. */
       if (matureUnackedInZone.length > 0 && anchorWatch.aisAlarmEnabled && !_isAisSilenced()) {
         desiredState = 'warn';
@@ -8742,7 +8742,7 @@ function evaluateAnchorWatch() {
         // Direct emit (transition or first time)
         // Rev203: filter "sound" from method when global mute is on (only
         // applies to warn; normal state already has empty method).
-        // Rev722: "push" añadido para WilhelmSK push nativo iOS.
+        // Rev722: "push" añadido para push nativo iOS de las apps del móvil.
         let aisDirectMethods: string[] = [];
         if (desiredState === 'warn') {
           aisDirectMethods = anchorWatch.audioEnabled !== false
@@ -12836,7 +12836,7 @@ expressApp.post("/signalk-mareas-ihm/api/config/self-mmsi", requireControlAccess
     _aisKnownDBDirty = true;
   }
   /* Rev835: propagar el MMSI al bus SignalK como delta self, para que
-     otros consumidores (Freeboard, WilhelmSK, KIP, plugins terceros) tengan
+     otros consumidores (Freeboard, KIP, apps del móvil, plugins terceros) tengan
      el mismo valor y el próximo restart lo lea desde SK directamente sin
      necesitar el override manual. */
   try {
@@ -15752,7 +15752,7 @@ expressApp.post("/signalk-mareas-ihm/api/anchor-watch/lift", requireControlAcces
       { path: "environment.anchor.mareasIhm.distanceToAnchor", value: null },
       { path: "environment.anchor.mareasIhm.aisAlarmStatus", value: "Ancla levada" },
       // Rev721: canónicos SK off al levar manualmente (interop con
-      // Hoekens/Y2K/WilhelmSK — al levar aquí también se apaga allí).
+      // otras apps de fondeo — al levar aquí también se apaga allí).
       ...canonicalAnchorClearValues(),
     ];
     const d: Delta = { context: ("vessels." + app.selfId) as Context,
@@ -17157,10 +17157,10 @@ expressApp.post("/signalk-mareas-ihm/api/anchor-watch/silence-alarm", requireCon
   res.status(400).json({ error: "kind must be 'garreo', 'ais' or 'grounding'" });
 });
 
-/* Rev737 (Hoekens catch-up "Test alarm outside vessel position"):
+/* Rev737 ("Test alarm outside vessel position"):
    endpoint que dispara una notification de garreo simulada durante 10 s
    con method:["visual","sound","push"] para verificar TODO el pipeline
-   de alarmas — audio Pi, WilhelmSK push, Telegram, OpenPlotter
+   de alarmas — audio Pi, push del móvil, Telegram, OpenPlotter
    notifications y clientes web. Al cabo de 10 s se auto-limpia. */
 expressApp.post("/signalk-mareas-ihm/api/anchor-watch/test-alarm", requireControlAccess, (req: any, res: any) => {
   const kind = String(req?.body?.kind ?? "garreo");
@@ -17180,7 +17180,7 @@ expressApp.post("/signalk-mareas-ihm/api/anchor-watch/test-alarm", requireContro
     // NO el altavoz del propio Pi.
     const piKind = kind === "garreo" ? "garreo" : kind === "grounding" ? "grounding" : "ais";
     try { _piAlarmStart(piKind); } catch (e: any) { console.log(`[IHM-TEST-ALARM] pi-audio start failed: ${e?.message ?? e}`); }
-    // Fire delta SK (con method completo para que WilhelmSK dispare push nativo).
+    // Fire delta SK (con method completo para que las apps del móvil disparen push nativo).
     app.handleMessage(plugin.id, {
       context: ("vessels." + app.selfId) as Context,
       updates: [{ timestamp: new Date().toISOString() as Timestamp, values: [{
@@ -18189,13 +18189,13 @@ async function evaluateAndPublishGroundingRisk(now: Date, tz: string, extremes: 
         // Publicar alerta DEGRADADA (no normal). Mantiene el zumbador con
         // mensaje claro de por qué la alarma sigue.
         // Rev732: EN por defecto en el mensaje de notification para push
-        // WilhelmSK y clientes internacionales.
+        // apps del móvil y clientes internacionales.
         const latchMsg = tr(`⚠ RIESGO RETENIDO: ${reasonText}. La sonda falló con la alarma activa. Si era real, vuelve al fondeo.`,
                             `⚠ RISK LATCHED — ${reasonText}. Sensor degraded during active alarm. Return to anchor if it was real.`);
         const latchNotifDelta: Delta = { context: ("vessels." + app.selfId) as Context,
           updates: [{ timestamp: now.toISOString() as Timestamp, values: [{
             path: "notifications.signalk-mareas-ihm.grounding" as any,
-            // Rev722: "push" añadido para que WilhelmSK dispare push nativo
+            // Rev722: "push" añadido para que las apps del móvil disparen push nativo
             // iOS cuando el safety latch retiene la alarma de varada.
             value: { state: "alert", method: ["visual", "sound", "push"] as string[], message: latchMsg }
           }]}] };
@@ -18339,9 +18339,9 @@ async function evaluateAndPublishGroundingRisk(now: Date, tz: string, extremes: 
     // podían dispararse por leer el texto en vez del flag). El mensaje ahora
     // refleja el estado REAL: sólo dice "RIESGO DE VARADA" cuando existe
     // riesgo físico; si no, dice "SIN RIESGO" con la sonda esperada.
-    // Rev732 (feedback @jeyrb "text was all in Spanish" en push
-     // WilhelmSK): forzamos EN en el message de las notifications SK.
-     // Estos mensajes viajan a WilhelmSK y otros clientes internacionales
+    // Rev732 (feedback @jeyrb "text was all in Spanish" en el push
+     // del móvil): forzamos EN en el message de las notifications SK.
+     // Estos mensajes viajan a clientes internacionales
      // como delta SK; el visor construye sus propios strings i18n desde
      // el state estructurado, no lee `message`.
     let message: string;
@@ -18654,7 +18654,7 @@ const values: any[] = [
            Tendency"): environment.tide.tendency ahora emite el ENUM
            CANÓNICO estable ("rising"/"falling"/"slack") en minúsculas,
            independiente del idioma de UI. Los consumidores externos
-           (KIP, autostate, WilhelmSK, dashboards) obtienen un valor
+           (KIP, autostate, dashboards) obtienen un valor
            inmutable. El string humano localizado va en el path nuevo
            environment.tide.tendencyLocalized (que sí sigue la UI).
            Breaking para quien consumía el string localizado en el path
@@ -19133,7 +19133,7 @@ try {
     // Deploy 3a v3 (2026-05-08): one-time clear of ALL our notification paths
     // on plugin start. Defensive against zombies — if a prior plugin run died
     // mid-alarm, the SK data model may still hold state:warn/alarm. Other
-    // plugins (hoekens-anchor-alarm, signalk-simple-notifications, KIP, OP
+    // plugins (otras alarmas de fondeo, signalk-simple-notifications, KIP, OP
     // Notifications) may keep BEEPING based on those zombies even after the
     // condition has gone. Clearing on start guarantees a clean slate.
     //
