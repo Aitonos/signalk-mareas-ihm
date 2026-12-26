@@ -7156,7 +7156,7 @@ function init(){
         var zoom = map.getZoom() + (deltaY > 0 ? 1 : -1);
         map.setZoom(Math.max(map.getMinZoom(), Math.min(map.getMaxZoom(), zoom)));
       }, { passive: false });
-      console.log('[IHM-NAVICO] wheel zoom inverted for MFD');
+      console.log('[IHM-MFD] wheel zoom inverted for MFD');
     }
   } catch(_){}
   map.attributionControl.setPrefix('');

@@ -1,6 +1,6 @@
 {
   "name": "signalk-mareas-ihm",
-  "version": "2.20.1",
+  "version": "2.20.2",
   "description": "Anchor watch + AIS anti-collision (online AIS: AISHub, AIS Friends, aiscatcher.org) + shelter forecast + worldwide tides + on-board IMU waves + live rain radar (RainViewer) + worldwide port search for Signal K. National chart layers preconfigured for Spain IHM · France IGN · USA NOAA · Norway Kartverket · Finland Traficom · Canada CHS; bring-your-own URL for Portugal IH and France SHOM RASTER. Setup wizard, multi-user PIN. Runs on OpenPlotter / Raspberry Pi.",
   "type": "module",
   "main": "./dist/index.js",

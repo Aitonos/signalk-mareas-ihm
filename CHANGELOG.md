@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.20.2] - 2026-12-26 (Rev964-Rev965)
+
+### English
+
+- **Changed - the changelog, guide, release notes, viewer texts and code comments no longer name commercial products (Rev964).** Older entries were reworded in generic terms; nothing else changes.
+
+### Español
+
+- **Cambiado - el CHANGELOG, la guía, las notas de versión, los textos del visor y los comentarios del código ya no nombran productos comerciales (Rev964).** Las entradas antiguas se han reescrito en términos genéricos; no cambia nada más.
+
 ## [2.20.1] - 2026-12-26 (Rev961-Rev963)
 
 ### English
