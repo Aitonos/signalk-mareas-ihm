@@ -212,10 +212,10 @@
 
 ### English
 
-**Fixed — a long anchor drag or AIS alarm is one alarm, not a new one every 30 s (Rev913).** To make KIP beep again, the alarm was repeated with a 1-second "normal" in between. Alert Center took that as a new alarm and sent two Telegram messages every 30 s, OpenPlotter opened a new window each time, and WilhelmSK pushed again. The alarm is now repeated as it is, with the distance kept up to date. The Pi's speaker keeps sounding until you ACK, as before.
+**Fixed — a long anchor drag or AIS alarm is one alarm, not a new one every 30 s (Rev913).** To make KIP beep again, the alarm was repeated with a 1-second "normal" in between. Alert Center took that as a new alarm and sent two Telegram messages every 30 s, OpenPlotter opened a new window each time, and phone push apps pushed again. The alarm is now repeated as it is, with the distance kept up to date. The Pi's speaker keeps sounding until you ACK, as before.
 
 
-**Changed — alarm texts in the boat's language (Rev912).** The text of the Signal K notifications (what Alert Center, WilhelmSK, KIP and OpenPlotter show) follows the language set in the viewer. Since 2.8.0 it was always English.
+**Changed — alarm texts in the boat's language (Rev912).** The text of the Signal K notifications (what Alert Center, KIP, OpenPlotter and phone apps show) follows the language set in the viewer. Since 2.8.0 it was always English.
 
 
 **Changed — each alarm goes out once, on its standard Signal K path (Rev911).** Since 2.8.0 the anchor drag, AIS, grounding and GPS lost alarms went out twice: on this plugin's own path and copied to the standard one. Alert Center, KIP and OpenPlotter showed two alarms for one, and Alert Center sent two Telegram messages. They now go out only on `notifications.navigation.anchor`, `notifications.navigation.collisionRisk`, `notifications.environment.depth.belowKeel` and `notifications.navigation.gnss`. **If you read `notifications.signalk-mareas-ihm.anchorDrag`, `aisAnchorAlarm`, `grounding` or `gpsLost` (Node-RED, a script), switch to the standard path.** Dismissing the alarm from KIP or OpenPlotter keeps working on both.
@@ -233,9 +233,9 @@ Removed:
 
 ### Español
 
-**Corregido — un garreo o una alarma AIS largos son una alarma, no una nueva cada 30 s (Rev913).** Para que KIP volviera a pitar, la alarma se repetía con un "normal" de 1 segundo en medio. Alert Center lo tomaba por alarma nueva y mandaba dos Telegram cada 30 s, OpenPlotter abría una ventana nueva cada vez y WilhelmSK volvía a mandar el push. Ahora la alarma se repite tal cual, con la distancia al día. El altavoz de la Pi sigue sonando hasta el ACK, como antes.
+**Corregido — un garreo o una alarma AIS largos son una alarma, no una nueva cada 30 s (Rev913).** Para que KIP volviera a pitar, la alarma se repetía con un "normal" de 1 segundo en medio. Alert Center lo tomaba por alarma nueva y mandaba dos Telegram cada 30 s, OpenPlotter abría una ventana nueva cada vez y las apps de push del móvil volvían a avisar. Ahora la alarma se repite tal cual, con la distancia al día. El altavoz de la Pi sigue sonando hasta el ACK, como antes.
 
-**Cambiado — textos de las alarmas en el idioma del barco (Rev912).** El texto de las notificaciones de Signal K (lo que enseñan Alert Center, WilhelmSK, KIP y OpenPlotter) sigue el idioma elegido en el visor. Desde la 2.8.0 iba siempre en inglés.
+**Cambiado — textos de las alarmas en el idioma del barco (Rev912).** El texto de las notificaciones de Signal K (lo que enseñan Alert Center, KIP, OpenPlotter y las apps del móvil) sigue el idioma elegido en el visor. Desde la 2.8.0 iba siempre en inglés.
 
 **Cambiado — cada alarma sale una vez, por su ruta estándar de Signal K (Rev911).** Desde la 2.8.0 las alarmas de garreo, AIS, varada y GPS perdido salían dos veces: por la ruta propia del plugin y copiadas a la estándar. Alert Center, KIP y OpenPlotter enseñaban dos alarmas por una, y Alert Center mandaba dos mensajes de Telegram. Ahora salen solo por `notifications.navigation.anchor`, `notifications.navigation.collisionRisk`, `notifications.environment.depth.belowKeel` y `notifications.navigation.gnss`. **Si lees `notifications.signalk-mareas-ihm.anchorDrag`, `aisAnchorAlarm`, `grounding` o `gpsLost` (Node-RED, un script), cambia a la ruta estándar.** Descartar la alarma desde KIP u OpenPlotter sigue funcionando en las dos.
 
@@ -513,7 +513,7 @@ New `POST /api/heap-snapshot` endpoint (admin-only, guarded by `requireControlAc
 Two surgical wrappers on top of `mobile.html`, no visible UI change:
 
 - `_ihmWhenVisible(fn)` — wraps 8 polling `setInterval` callbacks (loadAIS, checkBuild, wxRefreshChip, refreshEnvSensors, refreshBoatWave, refreshWaveHistory, refreshBoatWind, shelterFetchAndRender) so they no-op when `document.visibilityState === 'hidden'`. On a tablet with the viewer minimised or in another app, we skip ~15–30 fetches/minute and the associated DOM invalidations. Critical alarms are unaffected — they arrive by SSE and the audio path is separate.
-- `_ihmDedupFetch(url, opts)` — a `window.fetch` monkey-patch that reuses in-flight `GET`/`HEAD` Promises to endpoints under `/signalk-mareas-ihm/`. If two UI handlers race on the same GET (a common pattern with cascading SSE events), a single request is made and both callers await the same response. External endpoints (Navionics, Open-Meteo, Windy, Nominatim, RainViewer) and `POST`/`PUT`/`DELETE` pass through unchanged.
+- `_ihmDedupFetch(url, opts)` — a `window.fetch` monkey-patch that reuses in-flight `GET`/`HEAD` Promises to endpoints under `/signalk-mareas-ihm/`. If two UI handlers race on the same GET (a common pattern with cascading SSE events), a single request is made and both callers await the same response. External endpoints (chart, weather, place-name and radar services) and `POST`/`PUT`/`DELETE` pass through unchanged.
 
 12/12 isolated Node.js unit tests pass on both wrappers. On a physical tablet the improvement is most noticeable when returning to the viewer tab after a period in another app.
 
@@ -544,7 +544,7 @@ Nuevo endpoint `POST /api/heap-snapshot` (admin-only, protegido por `requireCont
 Dos wrappers quirúrgicos sobre `mobile.html`, sin cambio visible de UI:
 
 - `_ihmWhenVisible(fn)` — envuelve 8 callbacks de `setInterval` de polling (loadAIS, checkBuild, wxRefreshChip, refreshEnvSensors, refreshBoatWave, refreshWaveHistory, refreshBoatWind, shelterFetchAndRender) para que no hagan nada cuando `document.visibilityState === 'hidden'`. En una tablet con el visor minimizado o en otra app, ahorramos ~15-30 fetches/minuto y sus invalidaciones DOM asociadas. Las alarmas críticas no se ven afectadas — llegan por SSE y el camino de audio es independiente.
-- `_ihmDedupFetch(url, opts)` — un monkey-patch de `window.fetch` que reusa Promises en vuelo de `GET`/`HEAD` a endpoints bajo `/signalk-mareas-ihm/`. Si dos handlers UI compiten sobre el mismo GET (patrón común con cascadas de eventos SSE), solo se hace una petición y ambos callers esperan la misma respuesta. Endpoints externos (Navionics, Open-Meteo, Windy, Nominatim, RainViewer) y `POST`/`PUT`/`DELETE` pasan sin cambio.
+- `_ihmDedupFetch(url, opts)` — un monkey-patch de `window.fetch` que reusa Promises en vuelo de `GET`/`HEAD` a endpoints bajo `/signalk-mareas-ihm/`. Si dos handlers UI compiten sobre el mismo GET (patrón común con cascadas de eventos SSE), solo se hace una petición y ambos callers esperan la misma respuesta. Endpoints externos (servicios de cartas, meteo, nombres de lugar y radar) y `POST`/`PUT`/`DELETE` pasan sin cambio.
 
 12/12 tests unitarios aislados en Node.js pasan sobre ambos wrappers. En una tablet física la mejora es más notable al volver a la pestaña del visor tras un rato en otra app.
 
@@ -612,7 +612,7 @@ Fixes bundled:
 
 - **Rev879** — stop republishing `communication.callsignVhf`. Was the root cause of the initial 18/min crash rate.
 - **Rev880** — stop republishing `registrations.imo`. Uncovered immediately after the Rev879 deploy revealed a second identity field with the same pre-plant collision (3 crashes in 45 s with values like `IMO 9976264`).
-- **Rev881** — stop republishing `design.aisShipType`. Preventive: does not crash (SignalK pre-plants this one as a wrapped object, not a bare string), but it did overwrite the built-in's ship-type `name: "Sailing"` with a stringified id `name: "36"` in the SK tree, degrading identity data for downstream apps (KIP, Freeboard, WilhelmSK).
+- **Rev881** — stop republishing `design.aisShipType`. Preventive: does not crash (SignalK pre-plants this one as a wrapped object, not a bare string), but it did overwrite the built-in's ship-type `name: "Sailing"` with a stringified id `name: "36"` in the SK tree, degrading identity data for downstream apps (KIP, Freeboard and others).
 
 The republish helper now emits only positional and dimensional data (`navigation.position`, `navigation.speedOverGround`, `navigation.courseOverGroundTrue`, `navigation.headingTrue`, `design.length`, `design.beam`). Identity fields are left to the SignalK built-in AIS parser, which owns them correctly. Targets coming from the online engines (aisstream / aishub / aisfriends) that have no VHF equivalent keep receiving position and dimensions on the SK bus; identity data for those targets is still served by the plugin's own visor via SSE from `_aisKnownDB`.
 
@@ -636,7 +636,7 @@ Fixes empaquetados:
 
 - **Rev879** — dejar de republicar `communication.callsignVhf`. Era la causa raíz del ratio inicial de 18 crashes/min.
 - **Rev880** — dejar de republicar `registrations.imo`. Se destapó inmediatamente tras el deploy de Rev879 al aparecer un segundo campo identitario con la misma colisión (3 crashes en 45 s con valores tipo `IMO 9976264`).
-- **Rev881** — dejar de republicar `design.aisShipType`. Preventivo: no crashea (SignalK lo pre-planta como objeto envuelto, no como string pelado), pero sí sobreescribía el `name: "Sailing"` del built-in con un id stringificado `name: "36"` en el árbol SK, degradando datos identitarios para apps downstream (KIP, Freeboard, WilhelmSK).
+- **Rev881** — dejar de republicar `design.aisShipType`. Preventivo: no crashea (SignalK lo pre-planta como objeto envuelto, no como string pelado), pero sí sobreescribía el `name: "Sailing"` del built-in con un id stringificado `name: "36"` en el árbol SK, degradando datos identitarios para apps downstream (KIP, Freeboard y otras).
 
 El helper de republish ahora emite solo datos posicionales y dimensionales (`navigation.position`, `navigation.speedOverGround`, `navigation.courseOverGroundTrue`, `navigation.headingTrue`, `design.length`, `design.beam`). Los campos identitarios se dejan al parser AIS built-in de SignalK, que los gestiona correctamente. Los targets de los motores online (aisstream / aishub / aisfriends) sin equivalente VHF siguen recibiendo posición y dimensiones en el bus SK; la identidad de esos targets la sirve el visor propio del plugin vía SSE desde `_aisKnownDB`.
 
@@ -660,7 +660,7 @@ Defense-in-depth, observability and UX batch on top of 2.11.5. No user-visible f
   - `notifications.security.aisOnlineDegraded` (warn) if any of aisstream / aishub / aisfriends is silent for >30 min or in rate-limit backoff.
   - `notifications.security.imuStale` (warn) if the active IMU source has `ageMs > 30 s`.
   - `notifications.security.audioPipelineDegradedPreventive` (warn) if the Pi audio pipeline has ≥3 consecutive failures without a success in between.
-  All three emit only on transition (bad↔good) to avoid bus spam. They reach KIP, WilhelmSK and OpenPlotter Notifications so the user is warned without needing to open the visor.
+  All three emit only on transition (bad↔good) to avoid bus spam. They reach KIP, OpenPlotter Notifications and phone apps so the user is warned without needing to open the visor.
 - **Open-Meteo weather fetch timeout (Rev871)** — `_fetchWx6h` did `await fetch(url)` without an `AbortController`. A slow server or a hung TCP handshake would leave the in-flight flag stuck, blocking further attempts until the kernel timed out (~2 min). Added a 10 s explicit `AbortController`; cache content is preserved on failure and the next tick retries.
 - **IMU + AIS online status widgets in the Alarm Panel (Rev873)** — two new widgets alongside the audio-health widget from 2.11.3. "Salud IMU" shows the active source id, age and sample rate, with an expandable detail listing all registered sources and what each provides. "Salud AIS online" shows the combined status of aisstream / aishub / aisfriends, with detail per client including the new `rateLimitBackoffActive` / `nextReconnectMs` / `nextPollInMs` fields introduced in 2.11.5. Both refresh every 15 s only while the panel is open.
 - **Troubleshooting section in README and instructions modal (Rev870)** — new "Solución de problemas frecuentes" section documenting the three known post-mortem cases (memory leak fixed in 2.11.4, IMU widget frozen fixed in 2.11.4, AIS online silent fixed in 2.11.5): symptom, root cause hint, how to update or mitigate. Also documents how to capture a diagnostic in one click for bug reports.
@@ -680,7 +680,7 @@ Batch de defense-in-depth, observabilidad y UX sobre 2.11.5. Sin cambios de feat
   - `notifications.security.aisOnlineDegraded` (warn) si alguno de aisstream / aishub / aisfriends lleva >30 min sin mensajes o está en rate-limit backoff.
   - `notifications.security.imuStale` (warn) si la fuente IMU activa tiene `ageMs > 30 s`.
   - `notifications.security.audioPipelineDegradedPreventive` (warn) si el pipeline de audio del Pi lleva ≥3 fallos consecutivos sin éxito intermedio.
-  Los tres emiten solo en transición (bad↔good) para no spamear el bus. Llegan a KIP, WilhelmSK y OpenPlotter Notifications, así que el usuario está avisado sin necesidad de abrir el visor.
+  Los tres emiten solo en transición (bad↔good) para no spamear el bus. Llegan a KIP, OpenPlotter Notifications y las apps del móvil, así que el usuario está avisado sin necesidad de abrir el visor.
 - **Timeout en el fetch de Open-Meteo weather (Rev871)** — `_fetchWx6h` hacía `await fetch(url)` sin `AbortController`. Un servidor lento o un TCP handshake colgado dejaba el flag in-flight bloqueado, impidiendo futuros intentos hasta el timeout del kernel (~2 min). Añadido `AbortController` con 10 s explícito; el contenido de la caché se preserva si falla y el siguiente tick reintenta.
 - **Widgets de estado IMU + AIS online en el Panel Alarmas (Rev873)** — dos widgets nuevos junto al widget de salud del audio de 2.11.3. "Salud IMU" muestra el id de la fuente activa, edad y tasa de muestreo, con un detalle expandible que lista todas las fuentes registradas y qué provee cada una. "Salud AIS online" muestra el estado combinado de aisstream / aishub / aisfriends, con detalle por cliente incluyendo los nuevos campos `rateLimitBackoffActive` / `nextReconnectMs` / `nextPollInMs` introducidos en 2.11.5. Ambos refrescan cada 15 s solo mientras el panel está abierto.
 - **Sección Troubleshooting en README y modal Instrucciones (Rev870)** — nueva sección "Solución de problemas frecuentes" que documenta los tres casos post-mortem conocidos (memory leak arreglado en 2.11.4, widget IMU congelado arreglado en 2.11.4, AIS online silencioso arreglado en 2.11.5): síntoma, hint de causa raíz, cómo actualizar o mitigar. También documenta cómo capturar un diagnóstico en un click para reportes de bugs.
@@ -1066,7 +1066,7 @@ Second patch on the same day as 2.10.2, both fixes reported by [Pablo](https://g
 
 - **Canonical anchor paths no longer emit `null` at plugin startup**. In 2.10.2 we fixed the cyclic re-emission (was every 6 s), but the first tick after a fresh boot still emitted `navigation.anchor.position=null` + `state=off` because our internal state flag was `null` and any state other than `"off"` was treated as "needs clearing". `@meri-imperiumi/signalk-autostate` (and any subscriber) counted that one null delta as an "anchor just lifted" and flipped the boat state to "underway" for the ~10 min it takes autostate to settle back to "moored" by movement detection. Now we only emit the clear on the real `on → off` transition; startup with no active anchoring stays silent on the canonical bus.
 
-- **Canonical enum values for tide paths (breaking for value consumers, path names unchanged)**. Pablo reported that his dashboard suddenly showed `"Rising"` / `"Tendency"` instead of his usual `"Subiendo"`. Root cause: since 2.2.1 the following paths published the value **translated to the UI language selected in the webapp** — so any change to the user's UI language flipped the string under any external consumer subscribed to those paths (KIP, autostate, WilhelmSK, Grafana dashboards, Home Assistant, etc.). SK canonical convention says path values must be stable enums, not localized strings. Fixed:
+- **Canonical enum values for tide paths (breaking for value consumers, path names unchanged)**. Pablo reported that his dashboard suddenly showed `"Rising"` / `"Tendency"` instead of his usual `"Subiendo"`. Root cause: since 2.2.1 the following paths published the value **translated to the UI language selected in the webapp** — so any change to the user's UI language flipped the string under any external consumer subscribed to those paths (KIP, autostate, Grafana dashboards, Home Assistant, etc.). SK canonical convention says path values must be stable enums, not localized strings. Fixed:
   - `environment.tide.tendency` now emits `"rising" | "falling" | "slack"` (lowercase enum, stable).
   - `environment.tide.flow.strength` now emits `"gentle" | "moderate" | "strong"`.
   - `environment.tide.flow.direction` now emits `"flood" | "ebb" | "slack"`.
@@ -1086,7 +1086,7 @@ Segundo patch del mismo día que la 2.10.2, ambos fixes reportados por [Pablo](h
 
 - **Los paths canónicos del ancla ya no emiten `null` al arrancar el plugin**. En 2.10.2 arreglamos la re-emisión cíclica (era cada 6 s), pero el primer tick tras un reinicio limpio seguía emitiendo `navigation.anchor.position=null` + `state=off` porque nuestro flag interno de estado valía `null` y cualquier valor distinto de `"off"` se trataba como "necesita limpieza". `@meri-imperiumi/signalk-autostate` (y cualquier suscriptor) contaba ese único delta null como "acaban de levar" y giraba el estado del barco a "navegando" durante los ~10 min que autostate tarda en volver a "amarrado" por detección de movimiento. Ahora solo emitimos el clear en la transición real `on → off`; el arranque sin fondeo activo se queda en silencio en el bus canónico.
 
-- **Valores enum canónicos para paths de marea (breaking para consumidores de value, los nombres de path no cambian)**. Pablo reportó que su dashboard mostraba de repente `"Rising"` / `"Tendency"` en vez de su habitual `"Subiendo"`. Causa raíz: desde la 2.2.1 los siguientes paths publicaban el valor **traducido al idioma UI seleccionado en la webapp** — de modo que cualquier cambio del idioma UI del usuario cambiaba el string debajo de cualquier consumidor externo suscrito a esos paths (KIP, autostate, WilhelmSK, dashboards Grafana, Home Assistant, etc.). La convención canónica SK dice que los valores de path deben ser enums estables, no strings localizados. Arreglado:
+- **Valores enum canónicos para paths de marea (breaking para consumidores de value, los nombres de path no cambian)**. Pablo reportó que su dashboard mostraba de repente `"Rising"` / `"Tendency"` en vez de su habitual `"Subiendo"`. Causa raíz: desde la 2.2.1 los siguientes paths publicaban el valor **traducido al idioma UI seleccionado en la webapp** — de modo que cualquier cambio del idioma UI del usuario cambiaba el string debajo de cualquier consumidor externo suscrito a esos paths (KIP, autostate, dashboards Grafana, Home Assistant, etc.). La convención canónica SK dice que los valores de path deben ser enums estables, no strings localizados. Arreglado:
   - `environment.tide.tendency` emite ahora `"rising" | "falling" | "slack"` (enum en minúsculas, estable).
   - `environment.tide.flow.strength` emite ahora `"gentle" | "moderate" | "strong"`.
   - `environment.tide.flow.direction` emite ahora `"flood" | "ebb" | "slack"`.
@@ -1291,7 +1291,7 @@ SignalK only allows a single resource provider per type. Until this release we r
 
 #### 🔔 Test alarms
 
-- New endpoint `POST /api/anchor-watch/test-alarm` fires a simulated alarm (`garreo` / `grounding` / `ais`) for 10 s with `method:["visual","sound","push"]` — verifies audio (Pi + web), push (WilhelmSK / Telegram) and SignalK notifications all reach every consumer. Auto-clears.
+- New endpoint `POST /api/anchor-watch/test-alarm` fires a simulated alarm (`garreo` / `grounding` / `ais`) for 10 s with `method:["visual","sound","push"]` — verifies audio (Pi + web), push (phone apps / Telegram) and SignalK notifications all reach every consumer. Auto-clears.
 - Wizard step **"📲 Mobile push alerts"** gets 3 buttons (⚓ Drag, 🚧 Grounding, 🚢 AIS) to fire each type. Does not affect the real anchor state.
 
 #### 🧙 Wizard rework
@@ -1305,12 +1305,12 @@ SignalK only allows a single resource provider per type. Until this release we r
 #### 🗺 Map polish
 
 - **Antimeridian wrap fix**: enabling `worldCopyJump:true` on the Leaflet map — layers no longer strand off the far side when panning across ±180° longitude.
-- **Auto-invert wheel zoom on MFDs** (`Navico|Zeus|Vulcan|B&G|Simrad-Chart` user-agent): those consoles report wheel deltas with the opposite sign, so scroll-to-zoom was inverted; the fix leaves desktop browsers untouched.
+- **Auto-invert wheel zoom on MFDs** (detected by their browser's user-agent): those consoles report wheel deltas with the opposite sign, so scroll-to-zoom was inverted; the fix leaves desktop browsers untouched.
 - **AIS radius slider max** raised from **50 km → 500 km** to make sense of far AIS targets fetched via aisstream.io.
 
 #### 🎨 UI / copy
 
-- Every push-notification `message:` field is now emitted in **English by default** (drag, grounding, AIS, GPS lost). The internal viewer keeps its own i18n system for local display; this ensures third-party consumers (WilhelmSK, other apps) show a legible message in a lingua franca regardless of the plugin's UI language.
+- Every push-notification `message:` field is now emitted in **English by default** (drag, grounding, AIS, GPS lost). The internal viewer keeps its own i18n system for local display; this ensures third-party consumers (other apps) show a legible message in a lingua franca regardless of the plugin's UI language.
 - Removed duplicate emojis in menu entries `Enviar diagnóstico` and `Tu opinión cuenta` (icon was in both the menu row and the i18n string).
 - Text sizes bumped in the SignalK paths panel (+20% overall), categories collapsed by default with a rotating triangle.
 - Renamed panel "Publicación en SignalK" → **"Paths publicados en SignalK"** for clarity.
@@ -1375,7 +1375,7 @@ SignalK sólo permite un resource provider por tipo. Hasta esta release nos regi
 
 #### 🔔 Probar alarmas
 
-- Nuevo endpoint `POST /api/anchor-watch/test-alarm` dispara una alarma simulada (`garreo` / `grounding` / `ais`) durante 10 s con `method:["visual","sound","push"]` — verifica que audio (Pi + web), push (WilhelmSK / Telegram) y notifications SK llegan a todos los consumidores. Auto-limpia.
+- Nuevo endpoint `POST /api/anchor-watch/test-alarm` dispara una alarma simulada (`garreo` / `grounding` / `ais`) durante 10 s con `method:["visual","sound","push"]` — verifica que audio (Pi + web), push (phone apps / Telegram) y notifications SK llegan a todos los consumidores. Auto-limpia.
 - Paso del wizard **"📲 Alertas al móvil"** gana 3 botones (⚓ Garreo, 🚧 Varada, 🚢 AIS) para disparar cada tipo. No afecta al estado real del fondeo.
 
 #### 🧙 Rediseño del wizard
@@ -1389,12 +1389,12 @@ SignalK sólo permite un resource provider por tipo. Hasta esta release nos regi
 #### 🗺 Pulido del mapa
 
 - **Fix wrap del antimeridiano**: activado `worldCopyJump:true` en el mapa Leaflet — las capas ya no se quedan varadas en el otro lado del mapa al panorámica cruzando ±180° de longitud.
-- **Invertir zoom con rueda automáticamente en MFDs** (user-agent `Navico|Zeus|Vulcan|B&G|Simrad-Chart`): esas consolas reportan wheel deltas con signo invertido, por lo que scroll-to-zoom iba al revés; el fix no afecta a browsers de escritorio.
+- **Invertir zoom con rueda automáticamente en MFDs** (detectadas por el user-agent de su navegador): esas consolas reportan wheel deltas con signo invertido, por lo que scroll-to-zoom iba al revés; el fix no afecta a browsers de escritorio.
 - **Máximo del slider de radio AIS** subido de **50 km → 500 km** para tener sentido con los targets AIS lejanos que vienen por aisstream.io.
 
 #### 🎨 UI / copy
 
-- Cada mensaje `message:` de push notification se emite ahora en **inglés por defecto** (garreo, varada, AIS, GPS perdido). El visor interno sigue con su propio sistema i18n para display local; esto asegura que consumidores de terceros (WilhelmSK, otras apps) muestren un mensaje legible en lingua franca independientemente del idioma UI del plugin.
+- Cada mensaje `message:` de push notification se emite ahora en **inglés por defecto** (garreo, varada, AIS, GPS perdido). El visor interno sigue con su propio sistema i18n para display local; esto asegura que consumidores de terceros (otras apps) muestren un mensaje legible en lingua franca independientemente del idioma UI del plugin.
 - Quitados emojis duplicados en las entradas de menú `Enviar diagnóstico` y `Tu opinión cuenta` (el icono estaba en la fila del menú Y en el string i18n).
 - Tamaños de texto subidos en el panel de paths SignalK (+20% en general), categorías plegadas por defecto con triángulo rotante.
 - Renombrado panel "Publicación en SignalK" → **"Paths publicados en SignalK"** para mayor claridad.
@@ -1412,13 +1412,13 @@ SignalK sólo permite un resource provider por tipo. Hasta esta release nos regi
 
 **Standard SignalK interop + full wizard remake + Admin cleanup**
 
-Release focused on making the plugin play nicely with the rest of the SignalK anchor-watch ecosystem (Hoekens, Y2K, WilhelmSK, and any other client that reads the canonical vocabulary), and on moving all setup out of the SignalK Admin form into a proper visual wizard.
+Release focused on making the plugin play nicely with the rest of the SignalK anchor-watch ecosystem (any client that reads the canonical vocabulary), and on moving all setup out of the SignalK Admin form into a proper visual wizard.
 
 Huge thanks to **[@jeyrb](https://github.com/jeyrb) on GitHub** for the report that started the interop work — pointing out that every other anchor app shares `navigation.anchor.*` and `notifications.navigation.anchor`, and that only our plugin was living in its own custom namespace. That report drove Rev721/Rev722 below.
 
 #### 🔗 SignalK-standard interop (@jeyrb's suggestion)
 
-- **Canonical anchor data** published in parallel to our own `environment.anchor.mareasIhm.*` — anyone who drops the anchor here now shows up correctly in Hoekens/Y2K/etc. and vice-versa (read-side sync is a future sprint):
+- **Canonical anchor data** published in parallel to our own `environment.anchor.mareasIhm.*` — anyone who drops the anchor here now shows up correctly in other anchor-watch plugins and vice-versa (read-side sync is a future sprint):
   - `navigation.anchor.state` (`"on"` / `"off"`)
   - `navigation.anchor.position` (`{latitude, longitude}`)
   - `navigation.anchor.maxRadius` (m)
@@ -1434,7 +1434,7 @@ Huge thanks to **[@jeyrb](https://github.com/jeyrb) on GitHub** for the report t
   - `notifications.signalk-mareas-ihm.aisAnchorAlarm` → `notifications.navigation.collisionRisk`
   - `notifications.signalk-mareas-ihm.gpsLost` → `notifications.navigation.gnss`
   - No need to touch the 15+ call sites where we emit — the wrapper does it once.
-- **WilhelmSK-compatible push method**: every critical-state alarm delta now carries `method: ["visual", "sound", "push"]` (grounding safety-latch and AIS were missing `"push"` before), so WilhelmSK on iOS/iPadOS fires a native push notification even with the app in background. Anchor drag and grounding already had it.
+- **Push method for phone apps**: every critical-state alarm delta now carries `method: ["visual", "sound", "push"]` (grounding safety-latch and AIS were missing `"push"` before), so iOS/iPadOS apps that honour it fire a native push notification even with the app in background. Anchor drag and grounding already had it.
 - **Optional group in wizard** — `⚓ Fondeo Standard SK` in the SignalK paths panel lets you turn the interop off if you already use another anchor app as the source of truth.
 
 #### 🧙 Wizard remake — one-stop configurator
@@ -1477,13 +1477,13 @@ The old SignalK Admin form is now empty except for a `[App setup moved to Webapp
 
 **Interop SK estándar + wizard rehecho + Admin limpio**
 
-Release enfocado en hacer que el plugin coopere con el resto del ecosistema SignalK de anchor-watch (Hoekens, Y2K, WilhelmSK, y cualquier otro cliente que lea el vocabulario canónico), y en sacar toda la configuración del formulario del Admin de SignalK para llevarla a un wizard visual completo.
+Release enfocado en hacer que el plugin coopere con el resto del ecosistema SignalK de anchor-watch (cualquier cliente que lea el vocabulario canónico), y en sacar toda la configuración del formulario del Admin de SignalK para llevarla a un wizard visual completo.
 
 Muchas gracias a **[@jeyrb](https://github.com/jeyrb) en GitHub** por el reporte que arrancó el trabajo de interop — señaló que el resto de apps de fondeo comparten los paths `navigation.anchor.*` y `notifications.navigation.anchor`, y que solo nuestro plugin vivía en su propio namespace. Ese reporte fue el que dio pie a Rev721/Rev722 de abajo.
 
 #### 🔗 Interop con paths estándar de SignalK (sugerencia de @jeyrb)
 
-- **Datos de fondeo canónicos** publicados en paralelo a nuestros propios `environment.anchor.mareasIhm.*` — quien fondee aquí aparece bien en Hoekens/Y2K/etc. y viceversa (la sincronización en lectura queda para próximo sprint):
+- **Datos de fondeo canónicos** publicados en paralelo a nuestros propios `environment.anchor.mareasIhm.*` — quien fondee aquí aparece bien en otros plugins de fondeo y viceversa (la sincronización en lectura queda para próximo sprint):
   - `navigation.anchor.state` (`"on"` / `"off"`)
   - `navigation.anchor.position` (`{latitude, longitude}`)
   - `navigation.anchor.maxRadius` (m)
@@ -1499,7 +1499,7 @@ Muchas gracias a **[@jeyrb](https://github.com/jeyrb) en GitHub** por el reporte
   - `notifications.signalk-mareas-ihm.aisAnchorAlarm` → `notifications.navigation.collisionRisk`
   - `notifications.signalk-mareas-ihm.gpsLost` → `notifications.navigation.gnss`
   - Sin tocar los 15+ call sites donde emitimos — el wrapper lo hace una vez.
-- **Método push compatible con WilhelmSK**: toda alarma en state crítico lleva `method: ["visual", "sound", "push"]` (el safety-latch de varada y AIS no llevaban `"push"`), para que WilhelmSK en iOS/iPadOS dispare push nativo aunque la app esté en background. Garreo y varada ya lo tenían.
+- **Método push para apps del móvil**: toda alarma en state crítico lleva `method: ["visual", "sound", "push"]` (el safety-latch de varada y AIS no llevaban `"push"`), para que las apps de iOS/iPadOS que lo respetan disparen push nativo aunque la app esté en background. Garreo y varada ya lo tenían.
 - **Grupo opcional en el wizard** — `⚓ Fondeo Standard SK` en el panel de paths permite apagar la interop si el navegante usa otra app de fondeo como fuente de verdad.
 
 #### 🧙 Wizard rehecho — configurador único
@@ -2706,7 +2706,7 @@ Rediseño del sistema AIS, cache persistente entre sesiones, auto-desarme inteli
 - **Shelter modal portrait fullscreen REAL** — fix del bug `dvw/dvh` × `zoom: var(--ui-scale)` (gracias Gemini): cambio de unidades `100dvw/100dvh` → `100%/100%` para que se cancelen con el factor zoom del overlay.
 - **Chip numérico de opacidad** encima del thumb del slider: bold 900, font 14px, sombra, oculto durante drag, oculto cuando capa desactivada.
 - **Defaults opacidad** capas: Sat=100, Batimetría=13, IHM=13 (preferencia del usuario).
-- **"SonarChart" → "Batimetría"** (cero referencias comerciales). Variable `_navTokenCache` → `_chTokenCache`, comentarios sanitizados en `src/index.ts`.
+- **La capa de batimetría se llama ahora «Batimetría».** Variable `_navTokenCache` → `_chTokenCache`, comentarios sanitizados en `src/index.ts`.
 - **Triángulos toggle** sidebars apuntan correctamente al borde donde se esconden.
 - **AIS confirm popup** sin truncar título — popups de confirmación corta excluidos del `_mInjectModalHeader` que cortaba con `white-space:nowrap`.
 - Curvas y Mareas solo en left bar (eliminados duplicados sidebar derecha).
