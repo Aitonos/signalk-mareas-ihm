@@ -133,7 +133,7 @@ function isPositionValue(v: unknown): v is PositionValue {
 // timestamp + git hash so we can verify exactly which build is running on the Pi
 // without ambiguity. ("¿Qué versión tengo deployada?" → /api/paths or landing.)
 const PLUGIN_VERSION: string = (esmRequire("../package.json") as { version: string }).version;
-const PLUGIN_REVISION = "Rev962";
+const PLUGIN_REVISION = "Rev963";
 
 // Rev478 (C-17): schemaVersion=2. Introduce bloque `grounding` (FSM Physics/
 // Config/Notification de Rev477) y `gpsAgeMs` (C-12). Frontend cacheado con
@@ -9862,8 +9862,10 @@ expressApp.get("/signalk-mareas-ihm/navtiles/:z/:x/:y.png", async (req: any, res
   const z = req.params.z, x = req.params.x, y = req.params.y;
   // Rev340: sanitiza layer (defensividad, no security crítica — solo se pasa a URL upstream).
   const layer = String(req.query.layer || "1").replace(/[^0-9a-zA-Z_-]/g, "");
-  const cacheKey = `${z}-${x}-${y}-${layer}`;
-  const etag = `W/"navtiles-${NAVTILES_REV}-${_extTileRecipeTag}-${cacheKey}"`;
+  // Rev963: la huella de la receta va en la clave, así una descarga que empezó
+  // con la receta anterior no puede entrar en la caché ni servirse con la nueva.
+  const cacheKey = `${_extTileRecipeTag}-${z}-${x}-${y}-${layer}`;
+  const etag = `W/"navtiles-${NAVTILES_REV}-${cacheKey}"`;
 
   // Rev343 (post-diagnóstico SW zombie): vuelta a immutable agresivo. Rev342
   // había puesto `no-store` por hipótesis equivocada (creíamos que F5 era lento

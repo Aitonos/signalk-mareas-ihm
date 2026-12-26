@@ -1,16 +1,20 @@
 # Changelog
 
-## [Unreleased] (Rev961-Rev962)
+## [2.20.1] - 2026-12-26 (Rev961-Rev963)
 
 ### English
 
+- **Added - the external layer in Freeboard and KIP (Rev961).** The guide explains how to add it to Charts Provider Simple as an online chart by URL.
 - **Fixed - a chart added by URL in another plugin no longer keeps empty tiles (Rev961).** Without an external tile recipe, `/navtiles` now answers "no tile" (204) instead of a blank image, so a chart provider that keeps tiles offline does not store blanks as good ones.
 - **Fixed - a corrected tile recipe now reaches the browser (Rev962).** External tiles were kept for 180 days without asking again, so a fixed recipe still showed the old tiles. They are now kept for a day and then checked again, and a new recipe also clears the tiles held in memory.
+- **Fixed - a tile fetched with the old recipe can no longer show after the recipe changes (Rev963).** The recipe is part of each tile's cache key.
 
 ### Español
 
+- **Añadido - la capa externa en Freeboard y KIP (Rev961).** La guía explica cómo añadirla en Charts Provider Simple como carta online por URL.
 - **Corregido - una carta añadida por URL en otro plugin ya no guarda teselas vacías (Rev961).** Sin receta de teselas externas, `/navtiles` responde "no hay tesela" (204) en vez de una imagen en blanco, para que un proveedor de cartas que las guarda sin conexión no las tome por buenas.
 - **Corregido - una receta de teselas corregida ya llega al navegador (Rev962).** Las teselas externas se guardaban 180 días sin volver a preguntar, así que con la receta arreglada se seguían viendo las viejas. Ahora se guardan un día y luego se comprueban, y una receta nueva vacía también las que había en memoria.
+- **Corregido - una tesela pedida con la receta anterior ya no puede salir tras cambiarla (Rev963).** La receta forma parte de la clave de caché de cada tesela.
 
 ## [2.20.0] - 2026-12-25 (Rev949-Rev960)
 

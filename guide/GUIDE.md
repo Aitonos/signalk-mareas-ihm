@@ -120,7 +120,7 @@ Most anchor watch apps are paid, closed source, single-device and tied to a vend
   - Each activated country layer routes through the plugin's own tile proxy that resolves CORS, caches tiles on disk for 30 days and normalises WMS 1.1.x / 1.3.x quirks.
 - **🌧 Live rain radar** — RainViewer overlay (past + nowcast frames) with adjustable opacity, no API key required.
 - **MBTiles offline** — drop your `.mbtiles` files in a folder and they show up automatically.
-- **External tile layer** *(advanced, opt-in)* — in the offline charts settings, paste a JSON description of a tile service you are entitled to use (optional token request, headers and a `{z}/{x}/{y}` template). It shows as *External layer* in the layers panel, off by default. Nothing is preconfigured.
+- **External tile layer** *(advanced, opt-in)* — in the offline charts settings, paste a JSON description of a tile service you are entitled to use (optional token request, headers and a `{z}/{x}/{y}` template). It shows as *External layer* in the layers panel, off by default. Nothing is preconfigured. To see it in Freeboard or KIP too *(2.20.1)*, add it in Charts Provider Simple as an online chart by URL, `http://localhost:3000/signalk-mareas-ihm/navtiles/{z}/{x}/{y}.png?layer=1` (use your own port, and `layer=` if your recipe has more than one), and tick *keep offline* so the server fetches it, not each screen.
 - **Signal K registered charts** — any chart you've registered with Signal K appears as a layer.
 - **Per-layer opacity slider** with default values you can tweak.
 - **🔍 Worldwide port search** from the sidebar (OpenStreetMap Nominatim, prioritises marina / harbour / dock / bay), one click flies the map to the port and disables auto-follow so you stay put.
@@ -338,6 +338,7 @@ La mayoría de apps de anchor watch son de pago, código cerrado, un solo dispos
   - Cada capa nacional activada pasa por el proxy de teselas del propio plugin: resuelve CORS, cachea 30 días en disco y normaliza las diferencias entre WMS 1.1.x y 1.3.x.
 - **🌧 Radar de lluvia en vivo** — overlay RainViewer (frames pasados + previsión) con opacidad ajustable, sin API key.
 - **MBTiles offline** — pon tus archivos `.mbtiles` en una carpeta y aparecen automáticamente.
+- **Capa externa** *(avanzado, opcional)* — en los ajustes de cartas offline pegas la descripción JSON de un servicio de teselas que tengas derecho a usar (petición de token opcional, cabeceras y una plantilla `{z}/{x}/{y}`). Sale como *Capa externa* en el selector de capas, apagada de serie. No viene ninguno configurado. Para verla también en Freeboard o KIP *(2.20.1)*, añádela en Charts Provider Simple como carta online por URL, `http://localhost:3000/signalk-mareas-ihm/navtiles/{z}/{x}/{y}.png?layer=1` (con tu puerto, y otro `layer=` si tu receta tiene varias capas), y marca *keep offline* para que la pida el servidor y no cada pantalla.
 - **Cartas registradas en Signal K** — cualquier carta registrada con Signal K aparece como capa.
 - **Slider de opacidad por capa** con valores por defecto editables.
 - **🔍 Búsqueda mundial de puertos** desde la sidebar (OpenStreetMap Nominatim, prioriza marina / harbour / dock / bay), un clic vuela el mapa al puerto y desactiva el auto-follow para que la cámara no rebote al barco.
