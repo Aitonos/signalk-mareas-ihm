@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased (Rev968)
+
+### English
+
+- **Fixed - the official IHM tide coefficients for 2027 (Rev968).** From 1 January the plugin showed "Coeficientes IHM 2027 no disponibles" and an estimated coefficient. The 2027 table now ships with the plugin. Tide heights and times were not affected.
+- **Fixed - the yearly coefficient table downloads by itself.** The download never worked, because the PDF reader failed to load. The table is now read by position on the page, checked day by day before it is saved, and looked for every 12 hours instead of only at startup.
+
+### Español
+
+- **Arreglado - los coeficientes de marea oficiales del IHM para 2027 (Rev968).** Desde el 1 de enero el plugin mostraba «Coeficientes IHM 2027 no disponibles» y un coeficiente estimado. La tabla de 2027 ya viene con el plugin. Las alturas y las horas de marea no estaban afectadas.
+- **Arreglado - la tabla anual de coeficientes se descarga sola.** La descarga no funcionó nunca, porque el lector de PDF no llegaba a cargarse. Ahora la tabla se lee por la posición en la página, se comprueba día a día antes de guardarla y se busca cada 12 horas, no solo al arrancar.
+
 ## [2.21.0] - 2027-01-01 (Rev966-Rev967)
 
 ### English

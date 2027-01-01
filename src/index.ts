@@ -86,6 +86,7 @@ import { AnchorHistory, STEP_MS as AIS_HIST_STEP_MS, anchorFitsTrack, currentAnc
 import { fetchVesselTrack, fetchTracksInBox } from "./track-api.js";
 import { OwnHistory, trueWindDirection, trueHeading } from "./own-history.js";
 import { estimateWindTide, type WindTideResult, type Extreme } from "./anchor-wind-tide.js";
+import { coefDaysFromPdf } from "./coef-pdf.js";
 import { findMBTiles, tilesetId, openReadonly, sqliteEngine, asBuffer } from "./mbtiles.js";
 
 // Rev680 (feedback Carlos "aunque pongamos NEAPS en curvas siguen saliendo
@@ -134,7 +135,7 @@ function isPositionValue(v: unknown): v is PositionValue {
 // timestamp + git hash so we can verify exactly which build is running on the Pi
 // without ambiguity. ("¿Qué versión tengo deployada?" → /api/paths or landing.)
 const PLUGIN_VERSION: string = (esmRequire("../package.json") as { version: string }).version;
-const PLUGIN_REVISION = "Rev967";
+const PLUGIN_REVISION = "Rev968";
 
 // Rev478 (C-17): schemaVersion=2. Introduce bloque `grounding` (FSM Physics/
 // Config/Notification de Rev477) y `gpsAgeMs` (C-12). Frontend cacheado con
@@ -1340,7 +1341,7 @@ function downloadBuffer(url: string): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const doRequest = (targetUrl: string, redirects = 0) => {
       if (redirects > 5) return reject(new Error("Too many redirects"));
-      const mod = targetUrl.startsWith("https") ? https : require("http");
+      const mod = targetUrl.startsWith("https") ? https : esmRequire("http");
       mod.get(targetUrl, { timeout: 30_000 }, (res: any) => {
         if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
           return doRequest(res.headers.location, redirects + 1);
@@ -1354,42 +1355,6 @@ function downloadBuffer(url: string): Promise<Buffer> {
     };
     doRequest(url);
   });
-}
-
-/** Parse the IHM coefficients PDF text into a {date → {c0, c12}} map. */
-function parseCoefPdfText(text: string, year: number): Record<string, { c0: number; c12: number }> | null {
-  const allNums = (text.match(/\d+\.\d+/g) || [])
-    .map(Number)
-    .filter((n) => n >= 0.20 && n <= 1.15);
-
-  const isLeap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-  const daysInMonth = [31, isLeap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-
-  if (allNums.length < 700) return null;
-
-  // PDF layout: 2 tables (Jan-Jun, Jul-Dec). Each table has 31 rows.
-  // Each row: [c0_m1, c12_m1, c0_m2, c12_m2, ..., c0_m6, c12_m6] = 12 values.
-  const result: Record<string, { c0: number; c12: number }> = {};
-  let idx = 0;
-  for (let tableIdx = 0; tableIdx < 2; tableIdx++) {
-    const monthOffset = tableIdx * 6;
-    for (let dayNum = 1; dayNum <= 31; dayNum++) {
-      for (let mIdx = 0; mIdx < 6; mIdx++) {
-        const month = monthOffset + mIdx + 1;
-        if (idx + 1 >= allNums.length) break;
-        const c0 = allNums[idx++];
-        const c12 = allNums[idx++];
-        if (dayNum <= daysInMonth[month - 1]) {
-          const key = `${year}-${String(month).padStart(2, "0")}-${String(dayNum).padStart(2, "0")}`;
-          result[key] = { c0: Math.round(c0 * 100) / 100, c12: Math.round(c12 * 100) / 100 };
-        }
-      }
-    }
-  }
-
-  const expectedDays = daysInMonth.reduce((a, b) => a + b, 0);
-  if (Object.keys(result).length < expectedDays - 5) return null;
-  return result;
 }
 
 /**
@@ -1408,22 +1373,9 @@ async function fetchAndSaveCoefPdf(year: number, appDebug?: (msg: string) => voi
     if (appDebug) appDebug(`[IHM-COEF] Downloading ${url}`);
     const pdfBuffer = await downloadBuffer(url);
 
-    let pdfParse: any;
-    try { pdfParse = require("pdf-parse"); } catch {
-      if (appDebug) appDebug("[IHM-COEF] pdf-parse not installed; cannot parse PDF");
-      return false;
-    }
-
-    const parsed = await pdfParse(pdfBuffer);
-    const text: string = parsed?.text ?? "";
-    if (!text || text.length < 500) {
-      if (appDebug) appDebug("[IHM-COEF] PDF text extraction too short");
-      return false;
-    }
-
-    const days = parseCoefPdfText(text, year);
+    const days = await coefDaysFromPdf(pdfBuffer, year);
     if (!days) {
-      if (appDebug) appDebug("[IHM-COEF] Failed to parse coefficient table from PDF");
+      if (appDebug) appDebug("[IHM-COEF] The PDF is not the coefficient table we expect; nothing saved");
       return false;
     }
 
@@ -1454,6 +1406,7 @@ export default function (app: SignalKApp): Plugin {
 
   // v1.3.0: Forward declarations (used in stop(), defined later in routes)
   let anchorWatchIntervalId: ReturnType<typeof setInterval> | null = null;
+  let _coefTimer: ReturnType<typeof setInterval> | null = null;
   const tilesets = new Map<string, { db: any; meta: any; filePath: string }>();
   // Rev43: forward decl for Pi audio cleanup. Real implementation is assigned
   // inside start() — until then, this is a no-op so calls during init are safe.
@@ -1580,8 +1533,8 @@ export default function (app: SignalKApp): Plugin {
     const msg = `[signalk-mareas-ihm CRASH] ${type}: ${err?.message ?? err}\n${err?.stack ?? "no stack"}`;
     try { app.debug(msg); } catch { /* app may be dead */ }
     try {
-      const fs = require("fs");
-      const path = require("path");
+      const fs = esmRequire("fs");
+      const path = esmRequire("path");
       const logDir = (app as any).getDataDirPath?.() ?? "/tmp";
       fs.appendFileSync(path.join(logDir, "ihm-crash.log"),
         `\n[${new Date().toISOString()}] ${msg}\n`);
@@ -1681,6 +1634,7 @@ export default function (app: SignalKApp): Plugin {
       _aiscatcherHandle = null;
       if (_aiscatcherBoundingBoxTimer) { clearInterval(_aiscatcherBoundingBoxTimer); _aiscatcherBoundingBoxTimer = null; }
       try { _aisBudgetStore?.flush(); } catch { /* defensive */ }
+      if (_coefTimer) { clearInterval(_coefTimer); _coefTimer = null; }
       // Rev113: parar el sampling rodante de wave detection.
       try { _waveStopSamplingOuter(); } catch { /* defensive */ }
       // Rev123: parar el sampler de historial 15-min.
@@ -2508,46 +2462,50 @@ export default function (app: SignalKApp): Plugin {
       }
     }
 
-    // --- Auto-fetch IHM coefficient tables on startup ---
-    (async () => {
+    // --- IHM coefficient tables: this year's, and next year's from October ---
+    // Rev968: checked every 12 h and not only at startup, so a boat without
+    // Internet at startup, or running through New Year, gets its table too.
+    const coefNotification = (state: "warn" | "normal", message: string): void => {
+      app.handleMessage(plugin.id, {
+        context: ("vessels." + app.selfId) as Context,
+        updates: [{ timestamp: new Date().toISOString() as Timestamp, values: [{
+          path: "notifications.signalk-mareas-ihm.coefficients" as any,
+          value: { state, method: state === "warn" ? ["visual"] : [], message } as any,
+        }] }],
+      } as Delta);
+    };
+    let coefMissingYear: number | null = null;
+    let coefChecking = false;
+    const checkCoefTables = async (): Promise<void> => {
+      if (coefChecking) return;
+      coefChecking = true;
+      const timer = _coefTimer;
       try {
-        const currentYear = new Date().getUTCFullYear();
-        const currentMonth = new Date().getUTCMonth() + 1;
-
-        let ok = loadIhmCoefTable(currentYear) !== null;
-        if (!ok) {
-          app.debug(`[IHM-COEF] No bundled coefficients for ${currentYear}, attempting download...`);
-          ok = await fetchAndSaveCoefPdf(currentYear, app.debug.bind(app));
+        const now = new Date();
+        const year = now.getUTCFullYear();
+        const debug = app.debug.bind(app);
+        const ok = loadIhmCoefTable(year) !== null || await fetchAndSaveCoefPdf(year, debug);
+        if (timer !== _coefTimer) return; // stopped meanwhile
+        if (!ok && coefMissingYear !== year) {
+          coefMissingYear = year;
+          coefNotification("warn", `No se pudieron obtener los coeficientes IHM para ${year}. Se usa un coeficiente estimado y se reintenta cada 12 horas.`);
+        } else if (ok && coefMissingYear !== null) {
+          coefMissingYear = null;
+          coefNotification("normal", `Coeficientes IHM ${year} disponibles`);
         }
-        if (!ok) {
-          app.setPluginError(`Coeficientes IHM ${currentYear} no disponibles`);
-          const notif: Delta = {
-            context: ("vessels." + app.selfId) as Context,
-            updates: [{ timestamp: new Date().toISOString() as Timestamp, values: [{
-              path: "notifications.signalk-mareas-ihm.coefficients" as any,
-              value: { state: "warn", method: ["visual"], message: `No se pudieron obtener los coeficientes IHM para ${currentYear}. Verifique la conexión a Internet.` }
-            }] }]
-          };
-          app.handleMessage(plugin.id, notif);
-        } else {
-          app.debug(`[IHM-COEF] Coefficients for ${currentYear}: OK`);
-        }
-
-        // From October: pre-fetch next year (IHM publishes Nov/Dec)
-        if (currentMonth >= 10) {
-          const nextYear = currentYear + 1;
-          let okNext = loadIhmCoefTable(nextYear) !== null;
-          if (!okNext) {
-            app.debug(`[IHM-COEF] Attempting pre-fetch for ${nextYear}...`);
-            okNext = await fetchAndSaveCoefPdf(nextYear, app.debug.bind(app));
-            if (okNext) app.debug(`[IHM-COEF] Coefficients for ${nextYear}: OK (pre-fetched)`);
-            else app.debug(`[IHM-COEF] Coefficients for ${nextYear}: not yet available`);
-          }
+        // IHM publishes next year's table in November or December.
+        if (now.getUTCMonth() >= 9 && loadIhmCoefTable(year + 1) === null) {
+          await fetchAndSaveCoefPdf(year + 1, debug);
         }
       } catch (e: any) {
-        app.debug(`[IHM-COEF] Startup fetch error: ${e?.message ?? e}`);
+        app.debug(`[IHM-COEF] Check failed: ${e?.message ?? e}`);
+      } finally {
+        coefChecking = false;
       }
-    })();
+    };
+    if (_coefTimer) clearInterval(_coefTimer);
+    _coefTimer = setInterval(() => { void checkCoefTables(); }, 12 * 3600_000);
+    void checkCoefTables();
 
     // Serialize plugin-config writes (avoid races when webapp triggers rapid updates)
     let pluginConfigWriteQueue: Promise<void> = Promise.resolve();
@@ -14483,7 +14441,7 @@ function _recordAudioAttempt(entry: Omit<_AudioAttemptEntry, "tsMs">) {
 // 26.0.0 cached. `ReturnType<typeof …>` works on both.
 let _eventLoopHistogram: ReturnType<typeof import("node:perf_hooks").monitorEventLoopDelay> | null = null;
 try {
-  const { monitorEventLoopDelay } = require("perf_hooks");
+  const { monitorEventLoopDelay } = esmRequire("perf_hooks");
   const h = monitorEventLoopDelay({ resolution: 20 });
   h.enable();
   _eventLoopHistogram = h;
