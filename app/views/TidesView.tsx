@@ -1900,7 +1900,7 @@ const disableAlarm = async () => {
               </>
               )}
               <p style={{ marginTop: 14, fontSize: 13 }}>
-                {tr("Dudas: tradesolutions@gmail.com — asunto: MAREAS (IHM)","Questions: tradesolutions@gmail.com — subject: MAREAS (IHM)")}
+                {tr("Dudas: anchorwatchpro@gmail.com","Questions: anchorwatchpro@gmail.com")}
               </p>
             </div>
             {/* Search results panel */}
