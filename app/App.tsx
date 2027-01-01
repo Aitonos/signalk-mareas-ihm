@@ -15,7 +15,7 @@ function App() {
      mostrando TidesView standalone para acceso directo / embebido. */
   useEffect(() => {
     if (!window.location.pathname.includes('/mareas')) {
-      window.location.replace('/signalk-mareas-ihm/visorfondeo')
+      window.location.replace('/anchorwatchpro')
       return
     }
     const loadDPR = window.devicePixelRatio || 1

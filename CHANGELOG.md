@@ -1,14 +1,16 @@
 # Changelog
 
-## Unreleased (Rev970)
+## Unreleased (Rev970-Rev971)
 
 ### English
 
-- **Added - a short address for the viewer: `http://localhost:3000/anchorwatchpro`.** The old address still works.
+- **Added - a short address for the viewer: `http://localhost:3000/anchorwatchpro`.** The Webapps entry in Signal K opens it too. The old address still works.
+- **Changed - a shorter description, so the App Store shows all of it (Rev971).**
 
 ### Español
 
-- **Añadido - una dirección corta para el visor: `http://localhost:3000/anchorwatchpro`.** La de siempre sigue funcionando.
+- **Añadido - una dirección corta para el visor: `http://localhost:3000/anchorwatchpro`.** También la abre la entrada de Webapps de Signal K. La de siempre sigue funcionando.
+- **Cambiado - una descripción más corta, para que la tienda la muestre entera (Rev971).**
 
 ## [2.21.1] - 2027-01-02 (Rev968-Rev969)
 
