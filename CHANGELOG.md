@@ -1,16 +1,18 @@
 # Changelog
 
-## Unreleased (Rev968)
+## [2.21.1] - 2027-01-02 (Rev968-Rev969)
 
 ### English
 
 - **Fixed - the official IHM tide coefficients for 2027 (Rev968).** From 1 January the plugin showed "Coeficientes IHM 2027 no disponibles" and an estimated coefficient. The 2027 table now ships with the plugin. Tide heights and times were not affected.
 - **Fixed - the yearly coefficient table downloads by itself.** The download never worked, because the PDF reader failed to load. The table is now read by position on the page, checked day by day before it is saved, and looked for every 12 hours instead of only at startup.
+- **Changed - the name AnchorWatch Pro everywhere (Rev969).** The browser tab, the home-screen app, the plugin list in Signal K and the Telegram messages still said "Mareas IHM". The package name and the web address stay the same, so nothing needs to be set up again.
 
 ### Español
 
 - **Arreglado - los coeficientes de marea oficiales del IHM para 2027 (Rev968).** Desde el 1 de enero el plugin mostraba «Coeficientes IHM 2027 no disponibles» y un coeficiente estimado. La tabla de 2027 ya viene con el plugin. Las alturas y las horas de marea no estaban afectadas.
 - **Arreglado - la tabla anual de coeficientes se descarga sola.** La descarga no funcionó nunca, porque el lector de PDF no llegaba a cargarse. Ahora la tabla se lee por la posición en la página, se comprueba día a día antes de guardarla y se busca cada 12 horas, no solo al arrancar.
+- **Cambiado - el nombre AnchorWatch Pro en todas partes (Rev969).** La pestaña del navegador, la aplicación en la pantalla de inicio, la lista de plugins de Signal K y los mensajes de Telegram aún decían «Mareas IHM». El nombre del paquete y la dirección web no cambian, así que no hay que volver a configurar nada.
 
 ## [2.21.0] - 2027-01-01 (Rev966-Rev967)
 

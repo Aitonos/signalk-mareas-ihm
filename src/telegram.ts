@@ -196,29 +196,29 @@ export function formatTelegramMessage(
     case "startup_autodetect":
       return en
         ? (
-          `🚀 *Bot connected* — Mareas IHM ${revision}.\n` +
+          `🚀 *Bot connected* — AnchorWatch Pro ${revision}.\n` +
           `Chat ID auto-detected: \`${chatId}\`.\n` +
           `Alarms (drag / AIS / grounding) will arrive here when they fire.`
         )
         : (
-          `🚀 *Bot conectado* — Mareas IHM ${revision}.\n` +
+          `🚀 *Bot conectado* — AnchorWatch Pro ${revision}.\n` +
           `Chat ID auto-detectado: \`${chatId}\`.\n` +
           `Las alarmas (garreo / AIS / varada) llegarán aquí cuando se disparen.`
         );
     case "startup":
       return en
         ? (
-          `🚀 Mareas IHM ${revision} started. ` +
+          `🚀 AnchorWatch Pro ${revision} started. ` +
           `Drag/AIS/grounding alarms will arrive here when they fire on the boat.`
         )
         : (
-          `🚀 Mareas IHM ${revision} arrancado. ` +
+          `🚀 AnchorWatch Pro ${revision} arrancado. ` +
           `Las alarmas garreo/AIS/varada llegarán aquí cuando se disparen en el barco.`
         );
     case "startup_connected":
       return en
-        ? `🔗 Chat connected to Mareas IHM. Chat ID: \`${chatId}\``
-        : `🔗 Chat conectado a Mareas IHM. Chat ID: \`${chatId}\``;
+        ? `🔗 Chat connected to AnchorWatch Pro. Chat ID: \`${chatId}\``
+        : `🔗 Chat conectado a AnchorWatch Pro. Chat ID: \`${chatId}\``;
     case "gps_lost":
       return en
         ? (
@@ -267,17 +267,17 @@ export function formatTelegramMessage(
         ? (a === "garreo" ? "anchor drag" : a === "grounding" ? "grounding" : "AIS")
         : (a === "garreo" ? "garreo" : a === "grounding" ? "varada" : "AIS");
       return en
-        ? `🧪 *Alarm test* (${name}) from Mareas IHM ${revision}.\nReal alarms will arrive here too.`
-        : `🧪 *Prueba de alarma* (${name}) desde Mareas IHM ${revision}.\nLas alarmas reales también llegarán aquí.`;
+        ? `🧪 *Alarm test* (${name}) from AnchorWatch Pro ${revision}.\nReal alarms will arrive here too.`
+        : `🧪 *Prueba de alarma* (${name}) desde AnchorWatch Pro ${revision}.\nLas alarmas reales también llegarán aquí.`;
     }
     case "test":
       return en
         ? (
-          `🧪 *Telegram test* from Mareas IHM ${revision}.\n` +
+          `🧪 *Telegram test* from AnchorWatch Pro ${revision}.\n` +
           `If you receive this, the bot is configured correctly and real alarms will arrive too.`
         )
         : (
-          `🧪 *Test Telegram* desde Mareas IHM ${revision}.\n` +
+          `🧪 *Test Telegram* desde AnchorWatch Pro ${revision}.\n` +
           `Si recibes este mensaje, el bot está bien configurado y las alarmas reales también llegarán.`
         );
     default: {

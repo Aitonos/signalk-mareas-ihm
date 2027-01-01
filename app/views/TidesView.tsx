@@ -1089,7 +1089,7 @@ const disableAlarm = async () => {
   // v1.128: Tab title + favicon blink when alarm active
   useEffect(() => {
     if (!showAlert) {
-      document.title = "Mareas IHM";
+      document.title = "AnchorWatch Pro";
       const link = document.querySelector("link[rel~='icon']") as HTMLLinkElement;
       if (link) link.href = "/signalk-mareas-ihm/favicon.ico";
       return;
@@ -1097,9 +1097,9 @@ const disableAlarm = async () => {
     let on = true;
     const t = setInterval(() => {
       on = !on;
-      document.title = on ? "⚠ RIESGO DE VARADA ⚠" : "Mareas IHM";
+      document.title = on ? "⚠ RIESGO DE VARADA ⚠" : "AnchorWatch Pro";
     }, 1000);
-    return () => { clearInterval(t); document.title = "Mareas IHM"; };
+    return () => { clearInterval(t); document.title = "AnchorWatch Pro"; };
   }, [showAlert]);
 
   const openAlarma = () => {

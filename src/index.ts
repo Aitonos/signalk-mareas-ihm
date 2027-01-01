@@ -135,7 +135,7 @@ function isPositionValue(v: unknown): v is PositionValue {
 // timestamp + git hash so we can verify exactly which build is running on the Pi
 // without ambiguity. ("¿Qué versión tengo deployada?" → /api/paths or landing.)
 const PLUGIN_VERSION: string = (esmRequire("../package.json") as { version: string }).version;
-const PLUGIN_REVISION = "Rev968";
+const PLUGIN_REVISION = "Rev969";
 
 // Rev478 (C-17): schemaVersion=2. Introduce bloque `grounding` (FSM Physics/
 // Config/Notification de Rev477) y `gpsAgeMs` (C-12). Frontend cacheado con
@@ -1342,7 +1342,7 @@ function downloadBuffer(url: string): Promise<Buffer> {
     const doRequest = (targetUrl: string, redirects = 0) => {
       if (redirects > 5) return reject(new Error("Too many redirects"));
       const mod = targetUrl.startsWith("https") ? https : esmRequire("http");
-      mod.get(targetUrl, { timeout: 30_000 }, (res: any) => {
+      const req = mod.get(targetUrl, { timeout: 30_000 }, (res: any) => {
         if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
           return doRequest(res.headers.location, redirects + 1);
         }
@@ -1351,7 +1351,10 @@ function downloadBuffer(url: string): Promise<Buffer> {
         res.on("data", (chunk: Buffer) => chunks.push(chunk));
         res.on("end", () => resolve(Buffer.concat(chunks)));
         res.on("error", reject);
-      }).on("error", reject);
+      });
+      req.on("error", reject);
+      // Node only announces the timeout: a stalled download must be ended here.
+      req.on("timeout", () => req.destroy(new Error("Download timed out")));
     };
     doRequest(url);
   });
@@ -1553,7 +1556,7 @@ export default function (app: SignalKApp): Plugin {
 
   const plugin: Plugin = {
     id: "mareas-ihm",
-    name: "Mareas (IHM)",
+    name: "AnchorWatch Pro",
     // Solo texto (la lógica de caché offline se mantiene intacta).
     description: "Predicción de mareas para la posición del barco usando datos oficiales del IHM.",
     schema: () => ({

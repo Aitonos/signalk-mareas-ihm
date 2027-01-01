@@ -25,11 +25,11 @@ const EXPECTED_DRAGGING_TEXT_EN =
 const STARTUP_REVISION = 'Rev878';
 
 const EXPECTED_STARTUP_TEXT_ES =
-  `🚀 Mareas IHM ${STARTUP_REVISION} arrancado. ` +
+  `🚀 AnchorWatch Pro ${STARTUP_REVISION} arrancado. ` +
   'Las alarmas garreo/AIS/varada llegarán aquí cuando se disparen en el barco.';
 
 const EXPECTED_STARTUP_TEXT_EN =
-  `🚀 Mareas IHM ${STARTUP_REVISION} started. ` +
+  `🚀 AnchorWatch Pro ${STARTUP_REVISION} started. ` +
   'Drag/AIS/grounding alarms will arrive here when they fire on the boat.';
 
 async function loadTelegram() {
