@@ -38,10 +38,16 @@ type Log = (msg: string) => void;
 
 const MBTILES_EXT = /\.mbtiles$/i;
 
+// The search blocks the server while it runs. A chart folder set too wide
+// (a home folder) took 4 s on a Pi, nearly all in hidden folders and
+// node_modules, which also hold other programs' tile caches.
+const MAX_DEPTH = 8;
+const skippedDir = (name: string): boolean => name.startsWith(".") || name === "node_modules";
+
 /** Every .mbtiles file under `dir`, those at the top first, each level sorted by name. */
 export function findMBTiles(dir: string, log: Log = () => undefined): MBTilesFile[] {
   const found: MBTilesFile[] = [];
-  const walk = (abs: string, rel: string): void => {
+  const walk = (abs: string, rel: string, depth: number): void => {
     let entries: fs.Dirent[];
     try {
       entries = fs.readdirSync(abs, { withFileTypes: true });
@@ -61,7 +67,7 @@ export function findMBTiles(dir: string, log: Log = () => undefined): MBTilesFil
           continue;
         }
       } else if (entry.isDirectory()) {
-        subdirs.push(entry);
+        if (depth < MAX_DEPTH && !skippedDir(entry.name)) subdirs.push(entry);
         continue;
       } else if (!entry.isFile() || !MBTILES_EXT.test(entry.name)) {
         continue;
@@ -72,10 +78,10 @@ export function findMBTiles(dir: string, log: Log = () => undefined): MBTilesFil
       });
     }
     for (const sub of subdirs) {
-      walk(path.join(abs, sub.name), rel ? `${rel}/${sub.name}` : sub.name);
+      walk(path.join(abs, sub.name), rel ? `${rel}/${sub.name}` : sub.name, depth + 1);
     }
   };
-  walk(dir, "");
+  walk(dir, "", 0);
   return found;
 }
 

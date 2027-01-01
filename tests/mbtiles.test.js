@@ -68,6 +68,19 @@ test('findMBTiles: a linked folder is not followed, and a missing folder gives n
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('findMBTiles: hidden folders, node_modules and very deep folders are left out', async () => {
+  const { findMBTiles } = await load();
+  const dir = mkdtempSync(join(tmpdir(), 'mbtiles-test-'));
+  try {
+    const level = (n) => Array.from({ length: n }, (_, i) => `d${i + 1}`).join('/');
+    for (const d of ['.cache', 'node_modules/x', level(9)]) mkdirSync(join(dir, d), { recursive: true });
+    for (const f of ['.cache/a.mbtiles', 'node_modules/x/b.mbtiles', `${level(8)}/ok.mbtiles`, `${level(9)}/deep.mbtiles`]) {
+      writeFileSync(join(dir, f), '');
+    }
+    assert.deepEqual(findMBTiles(dir).map((f) => f.relPath), [`${level(8)}/ok.mbtiles`]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('tilesetId: a top-level file keeps its old ID; same names in sub-folders do not clash', async () => {
   const { tilesetId } = await load();
   const taken = new Set();
