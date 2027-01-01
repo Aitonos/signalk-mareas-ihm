@@ -145,7 +145,8 @@ Most anchor watch apps are paid, closed source, single-device and tied to a vend
 
 | URL | What it does |
 |-----|----------|
-| `/signalk-mareas-ihm/` | Landing — choose Tides or Anchor Watch |
+| `/anchorwatchpro` | The viewer, short address |
+| `/signalk-mareas-ihm/` | The viewer, full address |
 | `/signalk-mareas-ihm/mareas` | Tides view (direct) |
 | `/signalk-mareas-ihm/visorfondeo` | Anchor Watch viewer (direct) |
 | `/signalk-mareas-ihm/mobile` | Mobile-first viewer (recommended on phones) |
@@ -193,7 +194,7 @@ npm install signalk-mareas-ihm@latest --save
 sudo systemctl restart signalk
 ```
 
-Then open: `http://your-pi.local:3000/signalk-mareas-ihm/`
+Then open: `http://localhost:3000/anchorwatchpro`
 
 ### Tested on
 
@@ -363,7 +364,8 @@ La mayoría de apps de anchor watch son de pago, código cerrado, un solo dispos
 
 | URL | Función |
 |-----|---------|
-| `/signalk-mareas-ihm/` | Landing — Mareas o Anchor Watch |
+| `/anchorwatchpro` | El visor, dirección corta |
+| `/signalk-mareas-ihm/` | El visor, dirección completa |
 | `/signalk-mareas-ihm/mareas` | Vista mareas (directo) |
 | `/signalk-mareas-ihm/visorfondeo` | Anchor Watch viewer (directo) |
 | `/signalk-mareas-ihm/mobile` | Vista mobile-first (recomendada en móviles) |
@@ -411,7 +413,7 @@ npm install signalk-mareas-ihm@latest --save
 sudo systemctl restart signalk
 ```
 
-Después abre: `http://tu-pi.local:3000/signalk-mareas-ihm/`
+Después abre: `http://localhost:3000/anchorwatchpro`
 
 ### Probado en
 

@@ -19,7 +19,7 @@
 
 ### Install
 
-From the **Signal K Appstore**, search `signalk-mareas-ihm` and install. Then open `http://your-pi.local:3000/signalk-mareas-ihm/`. On the phone, use the `/mobile` page.
+From the **Signal K Appstore**, search `signalk-mareas-ihm` and install. Then open `http://localhost:3000/anchorwatchpro` on the boat computer. From a phone or tablet, use its name or IP address instead of `localhost`.
 
 Needs OpenPlotter V4 (or Signal K ≥ 2.0), Node.js ≥ 20, a UTF-8 system locale and `espeak` for the voice. Do **not** enable the `@signalk/set-system-time` plugin: it corrupts the IMU readings.
 
@@ -42,7 +42,7 @@ Free and open source (Apache 2.0). This is a navigation aid, **not** a replaceme
 
 ### Instalación
 
-Desde el **Appstore de Signal K**, busca `signalk-mareas-ihm` e instala. Después abre `http://tu-pi.local:3000/signalk-mareas-ihm/`. En el móvil, usa la página `/mobile`.
+Desde el **Appstore de Signal K**, busca `signalk-mareas-ihm` e instala. Después abre `http://localhost:3000/anchorwatchpro` en el ordenador del barco. Desde el móvil o la tableta, pon su nombre o su IP en lugar de `localhost`.
 
 Necesita OpenPlotter V4 (o Signal K ≥ 2.0), Node.js ≥ 20, locale UTF-8 y `espeak` para la voz. **No** actives el plugin `@signalk/set-system-time`: corrompe las lecturas del IMU.
 

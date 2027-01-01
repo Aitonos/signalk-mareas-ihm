@@ -135,7 +135,7 @@ function isPositionValue(v: unknown): v is PositionValue {
 // timestamp + git hash so we can verify exactly which build is running on the Pi
 // without ambiguity. ("¿Qué versión tengo deployada?" → /api/paths or landing.)
 const PLUGIN_VERSION: string = (esmRequire("../package.json") as { version: string }).version;
-const PLUGIN_REVISION = "Rev969";
+const PLUGIN_REVISION = "Rev970";
 
 // Rev478 (C-17): schemaVersion=2. Introduce bloque `grounding` (FSM Physics/
 // Config/Notification de Rev477) y `gpsAgeMs` (C-12). Frontend cacheado con
@@ -9275,6 +9275,7 @@ function _currentBuildId(): string {
   if (!_buildInfo) return "0";
   return `${_buildInfo.timestamp || ""}+${_buildInfo.gitHash || ""}`;
 }
+const SHORT_URL = "/anchorwatchpro";   // Rev970: easier to type; the viewer stays on it
 function _sendMobile(req: any, res: any) {
   const cur = _currentBuildId();
   if (req.query?.v !== cur) {
@@ -9285,7 +9286,8 @@ function _sendMobile(req: any, res: any) {
        versión vieja entre restarts. */
     res.setHeader("Vary", "*");
     res.setHeader("Clear-Site-Data", '"cache"');
-    return res.redirect(302, `/signalk-mareas-ihm/visorfondeo?v=${encodeURIComponent(cur)}`);
+    const page = req.path.toLowerCase().startsWith(SHORT_URL) ? SHORT_URL : "/signalk-mareas-ihm/visorfondeo";
+    return res.redirect(302, `${page}?v=${encodeURIComponent(cur)}`);
   }
   const file = _resolveFile("mobile.html");
   if (!file) return res.status(404).send("mobile.html not found");
@@ -9296,6 +9298,7 @@ function _sendMobile(req: any, res: any) {
   return res.sendFile(file);
 }
 expressApp.get("/signalk-mareas-ihm/visorfondeo", _sendMobile);
+expressApp.get(SHORT_URL, _sendMobile);
 
 /* Rev541: URLs legacy redirigen 308 a /visorfondeo. Mantiene bookmarks
    antiguos sin renderizar el documento viejo (308 vs <meta refresh>). */

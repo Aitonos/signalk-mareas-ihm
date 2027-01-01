@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased (Rev970)
+
+### English
+
+- **Added - a short address for the viewer: `http://localhost:3000/anchorwatchpro`.** The old address still works.
+
+### Español
+
+- **Añadido - una dirección corta para el visor: `http://localhost:3000/anchorwatchpro`.** La de siempre sigue funcionando.
+
 ## [2.21.1] - 2027-01-02 (Rev968-Rev969)
 
 ### English
