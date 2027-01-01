@@ -86,6 +86,7 @@ import { AnchorHistory, STEP_MS as AIS_HIST_STEP_MS, anchorFitsTrack, currentAnc
 import { fetchVesselTrack, fetchTracksInBox } from "./track-api.js";
 import { OwnHistory, trueWindDirection, trueHeading } from "./own-history.js";
 import { estimateWindTide, type WindTideResult, type Extreme } from "./anchor-wind-tide.js";
+import { findMBTiles, tilesetId, openReadonly, sqliteEngine, asBuffer } from "./mbtiles.js";
 
 // Rev680 (feedback Carlos "aunque pongamos NEAPS en curvas siguen saliendo
 // datos de IHM"): las pseudo-estaciones no-IHM (sin-marea, mediterráneo,
@@ -133,7 +134,7 @@ function isPositionValue(v: unknown): v is PositionValue {
 // timestamp + git hash so we can verify exactly which build is running on the Pi
 // without ambiguity. ("¿Qué versión tengo deployada?" → /api/paths or landing.)
 const PLUGIN_VERSION: string = (esmRequire("../package.json") as { version: string }).version;
-const PLUGIN_REVISION = "Rev965";
+const PLUGIN_REVISION = "Rev966";
 
 // Rev478 (C-17): schemaVersion=2. Introduce bloque `grounding` (FSM Physics/
 // Config/Notification de Rev477) y `gpsAgeMs` (C-12). Frontend cacheado con
@@ -1453,7 +1454,7 @@ export default function (app: SignalKApp): Plugin {
 
   // v1.3.0: Forward declarations (used in stop(), defined later in routes)
   let anchorWatchIntervalId: ReturnType<typeof setInterval> | null = null;
-  const tilesets = new Map<string, { db: any; meta: any }>();
+  const tilesets = new Map<string, { db: any; meta: any; filePath: string }>();
   // Rev43: forward decl for Pi audio cleanup. Real implementation is assigned
   // inside start() — until then, this is a no-op so calls during init are safe.
   let _piAlarmStopAll: () => void = () => {};
@@ -6469,8 +6470,9 @@ function canonicalAnchorClearValues(): Array<{ path: string; value: any }> {
 }
 
 // --- MBTiles tile server ---
-let BetterSqlite3: any = null;
-try { BetterSqlite3 = esmRequire("better-sqlite3"); } catch { app.debug("[IHM] better-sqlite3 not installed — MBTiles disabled"); }
+// #50/#51: finding and opening the files lives in ./mbtiles.ts.
+const mbtilesEngine = sqliteEngine((m) => app.debug(m));
+if (mbtilesEngine) app.debug(`[IHM] MBTiles read with ${mbtilesEngine}`);
 
 interface TilesetMeta { id: string; name: string; filename: string; format: string; minZoom: number; maxZoom: number; tms: boolean; bounds?: number[]; availableZooms: number[]; }
 // tilesets declared above (forward declaration for stop())
@@ -6480,20 +6482,19 @@ function scanMBTiles() {
   // Close existing
   for (const [, ts] of tilesets) { try { ts.db.close(); } catch { /* ok */ } }
   tilesets.clear();
-  if (!BetterSqlite3) return;
+  if (!mbtilesEngine) return;
   try {
     if (!fs.existsSync(mbtilesDir)) { app.debug(`[IHM] MBTiles dir not found: ${mbtilesDir}`); return; }
-    const files = fs.readdirSync(mbtilesDir).filter((f: string) => f.endsWith(".mbtiles"));
-    for (const file of files) {
+    const taken = new Set<string>();
+    for (const { fullPath: fp, relPath: file } of findMBTiles(mbtilesDir, (m) => app.debug(m))) {
       let db: any = null;
       try {
-        const fp = path.join(mbtilesDir, file);
-        db = new BetterSqlite3(fp, { readonly: true, fileMustExist: true });
+        db = openReadonly(fp);
         // Read metadata
         const rows = db.prepare("SELECT name, value FROM metadata").all();
         const md: Record<string, string> = {};
         for (const r of rows) md[r.name] = r.value;
-        const id = file.replace(/\.mbtiles$/i, "").replace(/[^a-zA-Z0-9_-]/g, "_");
+        const id = tilesetId(file, taken);
         const friendlyFilename = file.replace(/\.mbtiles$/i, "");
         // Scan ALL available zoom levels and count tiles per zoom (for smart maxNativeZoom)
         let actualMinZoom = parseInt(md.minzoom || "1");
@@ -6530,7 +6531,7 @@ function scanMBTiles() {
           bounds: md.bounds ? md.bounds.split(",").map(Number) : undefined,
           availableZooms,
         };
-        tilesets.set(id, { db, meta });
+        tilesets.set(id, { db, meta, filePath: fp });
         app.debug(`[IHM] MBTiles loaded: ${id} file="${friendlyFilename}" (meta.name="${meta.name}") z${actualMinZoom}-${actualMaxZoom} avail=[${availableZooms.join(',')}] tms=${meta.tms}`);
 
       } catch (e: any) {
@@ -9567,7 +9568,6 @@ expressApp.get("/signalk-mareas-ihm/api/mbtiles", async (_req: any, res: any) =>
   // Rev670 (feedback Carlos "en cartas offline dar información del tamaño que
   // ocupan"): tamaño de cada .mbtiles + total del directorio.
   const fs = await import("fs");
-  const pathMod = await import("path");
   const humanBytes = (b: number | null): string | null => {
     if (b == null || !isFinite(b)) return null;
     if (b > 1024 * 1024 * 1024) return `${(b / 1024 / 1024 / 1024).toFixed(2)} GB`;
@@ -9578,8 +9578,8 @@ expressApp.get("/signalk-mareas-ihm/api/mbtiles", async (_req: any, res: any) =>
   const list = Array.from(tilesets.values()).map(ts => {
     let sizeBytes: number | null = null;
     try {
-      const fp = pathMod.join(mbtilesDir, ts.meta.filename);
-      sizeBytes = fs.statSync(fp).size;
+      // Rev966: meta.filename has no extension, so this never found the file.
+      sizeBytes = fs.statSync(ts.filePath).size;
     } catch { /* ignore */ }
     return {
       ...ts.meta,
@@ -9677,7 +9677,7 @@ expressApp.get("/signalk-mareas-ihm/tiles/:set/:z/:x/:y.:ext", (req: any, res: a
     if (row) {
       res.set("Content-Type", `image/${fmt}`);
       res.set("Cache-Control", "public, max-age=15552000, immutable");
-      return res.send(row.tile_data);
+      return res.send(asBuffer(row.tile_data) ?? row.tile_data);
     }
     /* Rev347c: miss → 404 en lugar de TRANSPARENT_PNG 200. El frontend (MBLayer
        custom en mobile.html) tiene retry recursivo que necesita onerror para

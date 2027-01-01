@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased (Rev966)
+
+### English
+
+- **Fixed - MBTiles charts open on Node 24 and 26 (#50).** better-sqlite3 moves to 12.x, which has prebuilt binaries for Node 20 to 26. When no binary fits anyway, the charts are read with Node's built-in `node:sqlite` (Node 22.13 or later) instead of failing to open.
+- **Added - MBTiles files in sub-folders of the chart folder are found too (#51).** A file at the top keeps its ID, so a chart you chose stays chosen; a file in a sub-folder gets its path as its ID, so two files with the same name no longer clash. Linked folders are not followed, and a folder that cannot be read is skipped.
+- **Fixed - the size of each MBTiles chart is shown again.** The size was looked up without the `.mbtiles` extension, so it was never found.
+
+### Español
+
+- **Arreglado - las cartas MBTiles se abren con Node 24 y 26 (#50).** better-sqlite3 pasa a la 12.x, que trae binarios para Node 20 a 26. Si aun así no hay binario, las cartas se leen con el `node:sqlite` que trae Node (22.13 o posterior) en vez de no abrirse.
+- **Añadido - también se encuentran los MBTiles en subcarpetas de la carpeta de cartas (#51).** Un fichero en la carpeta principal conserva su ID, así que la carta elegida sigue elegida; uno en una subcarpeta toma su ruta como ID, así que dos ficheros con el mismo nombre ya no chocan. No se siguen las carpetas enlazadas, y una carpeta que no se puede leer se salta.
+- **Arreglado - vuelve a verse el tamaño de cada carta MBTiles.** Se buscaba sin la extensión `.mbtiles` y nunca se encontraba.
+
 ## [2.20.2] - 2026-12-26 (Rev964-Rev965)
 
 ### English
