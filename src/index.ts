@@ -135,7 +135,10 @@ function isPositionValue(v: unknown): v is PositionValue {
 // timestamp + git hash so we can verify exactly which build is running on the Pi
 // without ambiguity. ("¿Qué versión tengo deployada?" → /api/paths or landing.)
 const PLUGIN_VERSION: string = (esmRequire("../package.json") as { version: string }).version;
-const PLUGIN_REVISION = "Rev972";
+const PLUGIN_REVISION = "Rev974";
+// Rev974: the plugin lives under ~/.signalk, and Express 5 answers 404 for any
+// path with a dot folder in it unless told otherwise. Same result on Express 4.
+const SEND_FILE = { dotfiles: "allow" as const };
 
 // Rev478 (C-17): schemaVersion=2. Introduce bloque `grounding` (FSM Physics/
 // Config/Notification de Rev477) y `gpsAgeMs` (C-12). Frontend cacheado con
@@ -3002,7 +3005,7 @@ try {
       // el browser solo descarga el OGG una vez por sesión (~30-50 KB cada uno).
       // Al actualizar nombres de archivo se cambia el bundle, no estos.
       res.set("Cache-Control", "public, max-age=86400, immutable");
-      res.sendFile(file);
+      res.sendFile(file, SEND_FILE);
     });
 
     expressApp.get("/signalk-mareas-ihm/api/extremes", async (_req: any, res: any) => {
@@ -9295,7 +9298,7 @@ function _sendMobile(req: any, res: any) {
   res.setHeader("Vary", "*");
   res.setHeader("X-Mareas-UI", "mobile");
   res.setHeader("X-Mareas-Build", cur);
-  return res.sendFile(file);
+  return res.sendFile(file, SEND_FILE);
 }
 expressApp.get("/signalk-mareas-ihm/visorfondeo", _sendMobile);
 expressApp.get(SHORT_URL, _sendMobile);
@@ -9313,7 +9316,7 @@ expressApp.get("/signalk-mareas-ihm/mobile",          _redirectToVisor);
 // Rev460: pagina inspector IMU (Sprint H V0). Auto-refresh 1s, sin cache.
 expressApp.get("/signalk-mareas-ihm/imu-debug", (_req: any, res: any) => {
   const file = _resolveFile("imu-debug.html");
-  if (file) { _setHtmlNoCacheHeaders(res); return res.sendFile(file); }
+  if (file) { _setHtmlNoCacheHeaders(res); return res.sendFile(file, SEND_FILE); }
   res.status(404).send("imu-debug.html not found");
 });
 
@@ -9321,7 +9324,7 @@ expressApp.get("/signalk-mareas-ihm/imu-debug", (_req: any, res: any) => {
 // confidence, dirección con flecha compass, sparkline RMS, diagnostics.
 expressApp.get("/signalk-mareas-ihm/wave-debug", (_req: any, res: any) => {
   const file = _resolveFile("wave-debug.html");
-  if (file) { _setHtmlNoCacheHeaders(res); return res.sendFile(file); }
+  if (file) { _setHtmlNoCacheHeaders(res); return res.sendFile(file, SEND_FILE); }
   res.status(404).send("wave-debug.html not found");
 });
 
@@ -9338,7 +9341,7 @@ expressApp.get("/signalk-mareas-ihm/readme", (_req: any, res: any) => {
     try {
       if (fs.existsSync(f)) {
         res.setHeader("Content-Type", "text/markdown; charset=utf-8");
-        return res.sendFile(path.resolve(f));
+        return res.sendFile(path.resolve(f), SEND_FILE);
       }
     } catch { /* next */ }
   }
@@ -9360,7 +9363,7 @@ expressApp.get("/signalk-mareas-ihm/CHANGELOG.md", (_req: any, res: any) => {
       if (fs.existsSync(f)) {
         res.setHeader("Content-Type", "text/markdown; charset=utf-8");
         res.setHeader("Cache-Control", "no-cache");
-        return res.sendFile(path.resolve(f));
+        return res.sendFile(path.resolve(f), SEND_FILE);
       }
     } catch { /* next */ }
   }
@@ -9380,7 +9383,7 @@ expressApp.get("/signalk-mareas-ihm/instrucciones_es.html", (_req: any, res: any
       if (fs.existsSync(f)) {
         res.setHeader("Content-Type", "text/html; charset=utf-8");
         res.setHeader("Cache-Control", "no-cache");
-        return res.sendFile(path.resolve(f));
+        return res.sendFile(path.resolve(f), SEND_FILE);
       }
     } catch { /* next */ }
   }
@@ -9522,7 +9525,7 @@ expressApp.get("/signalk-mareas-ihm/mareas", (_req: any, res: any) => {
     path.resolve(__dirname, "..", "public", "index.html"),
   ];
   for (const f of candidates) {
-    try { if (fs.existsSync(f)) return res.sendFile(path.resolve(f)); } catch { /* next */ }
+    try { if (fs.existsSync(f)) return res.sendFile(path.resolve(f), SEND_FILE); } catch { /* next */ }
   }
   res.status(404).send("index.html not found");
 });
@@ -17289,7 +17292,7 @@ expressApp.get("/signalk-mareas-ihm/icon.svg", (_req: any, res: any) => {
     path.join(__dirname, "..", "icon.svg"),
   ];
   for (const f of candidates) {
-    try { if (fs.existsSync(f)) return res.sendFile(path.resolve(f)); } catch {}
+    try { if (fs.existsSync(f)) return res.sendFile(path.resolve(f), SEND_FILE); } catch {}
   }
   res.status(404).send("icon not found");
 });
@@ -17302,9 +17305,10 @@ expressApp.get("/signalk-mareas-ihm/icon.svg", (_req: any, res: any) => {
 //   - leaflet.js
 //   - leaflet.css
 //   - images/marker-icon.png, marker-icon-2x.png, marker-shadow.png, etc.
-expressApp.get("/signalk-mareas-ihm/vendor/leaflet/*", (req: any, res: any) => {
+// Rev974: a RegExp, because Express 5 rejects a bare "*".
+expressApp.get(/^\/signalk-mareas-ihm\/vendor\/leaflet\/(.+)$/i, (req: any, res: any) => {
   // Extract the relative path after vendor/leaflet/
-  const m = req.path.match(/\/signalk-mareas-ihm\/vendor\/leaflet\/(.+)$/);
+  const m = req.path.match(/\/signalk-mareas-ihm\/vendor\/leaflet\/(.+)$/i);
   if (!m || m[1].includes("..")) return res.status(400).send("bad path");
   const rel = m[1];
   const candidates = [
@@ -17318,7 +17322,7 @@ expressApp.get("/signalk-mareas-ihm/vendor/leaflet/*", (req: any, res: any) => {
       if (fs.existsSync(f)) {
         // Long cache (1 day) — versioned by upgrade only
         res.setHeader("Cache-Control", "public, max-age=86400");
-        return res.sendFile(path.resolve(f));
+        return res.sendFile(path.resolve(f), SEND_FILE);
       }
     } catch {}
   }
@@ -17337,7 +17341,7 @@ expressApp.get("/signalk-mareas-ihm/ais-classA-icon.svg", (_req: any, res: any) 
     try {
       if (fs.existsSync(f)) {
         res.setHeader("Cache-Control", "public, max-age=86400");
-        return res.sendFile(path.resolve(f));
+        return res.sendFile(path.resolve(f), SEND_FILE);
       }
     } catch {}
   }
@@ -17353,7 +17357,7 @@ expressApp.get("/signalk-mareas-ihm/boat-cenital.svg", (_req: any, res: any) => 
     path.join(__dirname, "..", "boat-cenital.svg"),
   ];
   for (const f of candidates) {
-    try { if (fs.existsSync(f)) return res.sendFile(path.resolve(f)); } catch {}
+    try { if (fs.existsSync(f)) return res.sendFile(path.resolve(f), SEND_FILE); } catch {}
   }
   res.status(404).send("boat svg not found");
 });

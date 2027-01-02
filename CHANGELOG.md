@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased (Rev974)
+
+### English
+
+- **Fixed - ready for the next Express version in Signal K.** With Express 5 every page of the plugin would have answered "not found". Nothing changes on today's servers.
+
+### Español
+
+- **Arreglado - listo para la próxima versión de Express en Signal K.** Con Express 5 todas las páginas del plugin habrían respondido «no encontrado». En los servidores de hoy no cambia nada.
+
 ## [2.22.0] - 2027-01-02 (Rev970-Rev972)
 
 ### English
